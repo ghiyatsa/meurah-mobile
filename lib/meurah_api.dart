@@ -1,0 +1,495 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+const _apiBaseUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://api-meurah.ghiyatsa.web.id/api',
+);
+
+class MeurahApi {
+  MeurahApi({http.Client? client}) : _client = client ?? http.Client();
+
+  static const _sessionKey = 'meurah_session_cookie';
+  static const _cookieName = 'meurah_session';
+  static const _requestTimeout = Duration(seconds: 30);
+  static const _streamIdleTimeout = Duration(seconds: 150);
+  final http.Client _client;
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  String? _cookie;
+
+  void dispose() => _client.close();
+
+  Uri _uri(String path) {
+    final base = Uri.parse(_apiBaseUrl);
+    if (!base.hasAuthority ||
+        base.host.isEmpty ||
+        !{'http', 'https'}.contains(base.scheme) ||
+        (kReleaseMode && base.scheme != 'https')) {
+      throw const MeurahApiException(
+        'Alamat API harus valid dan menggunakan HTTPS.',
+      );
+    }
+    final basePath = base.path.replaceFirst(RegExp(r'/+$'), '');
+    final suffix = path.startsWith('/') ? path : '/$path';
+    return base.replace(path: '$basePath$suffix', query: null, fragment: null);
+  }
+
+  Future<T> _withTimeout<T>(Future<T> request) => request.timeout(
+    _requestTimeout,
+    onTimeout: () => throw const MeurahApiException(
+      'Layanan terlalu lama merespons. Periksa koneksi lalu coba lagi.',
+    ),
+  );
+
+  Map<String, String> _headers({bool json = false}) => {
+    'Accept': 'application/json',
+    if (json) 'Content-Type': 'application/json',
+    'Cookie': ?_cookie,
+  };
+
+  Future<dynamic> _readJson(http.Response response, String fallback) async {
+    dynamic payload;
+    try {
+      payload = jsonDecode(response.body);
+    } on FormatException {
+      payload = null;
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final detail = payload is Map ? payload['detail'] : null;
+      throw MeurahApiException(
+        detail is String && detail.isNotEmpty ? detail : fallback,
+      );
+    }
+    return payload;
+  }
+
+  Future<AuthConfig> fetchAuthConfig() async {
+    final response = await _withTimeout(_client.get(_uri('/auth/config')));
+    final json = await _readJson(response, 'Gagal memuat konfigurasi masuk.');
+    return AuthConfig.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<MeurahUser?> restoreSession() async {
+    _cookie = await _storage.read(key: _sessionKey);
+    if (_cookie == null) return null;
+    final response = await _withTimeout(
+      _client.get(_uri('/auth/me'), headers: _headers()),
+    );
+    final json = await _readJson(response, 'Gagal memeriksa sesi.');
+    if (json['authenticated'] != true || json['user'] is! Map) {
+      await clearSession();
+      return null;
+    }
+    return MeurahUser.fromJson(json['user'] as Map<String, dynamic>);
+  }
+
+  Future<MeurahUser> loginWithGoogle(String credential) async {
+    final response = await _withTimeout(
+      _client.post(
+        _uri('/auth/google'),
+        headers: _headers(json: true),
+        body: jsonEncode({'credential': credential}),
+      ),
+    );
+    final json = await _readJson(response, 'Masuk dengan Google gagal.');
+    final setCookie = response.headers['set-cookie'];
+    final cookie = setCookie?.split(';').first.trim();
+    if (cookie == null || !cookie.startsWith('$_cookieName=')) {
+      throw const MeurahApiException('Sesi masuk tidak diterima. Coba lagi.');
+    }
+    _cookie = cookie;
+    await _storage.write(key: _sessionKey, value: cookie);
+    return MeurahUser.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<void> logout() async {
+    try {
+      await _withTimeout(
+        _client.post(_uri('/auth/logout'), headers: _headers()),
+      );
+    } finally {
+      await clearSession();
+    }
+  }
+
+  Future<void> clearSession() async {
+    _cookie = null;
+    await _storage.delete(key: _sessionKey);
+  }
+
+  Future<List<ConversationSummary>> listConversations() async {
+    final response = await _withTimeout(
+      _client.get(_uri('/conversations'), headers: _headers()),
+    );
+    final json = await _readJson(response, 'Gagal memuat riwayat.');
+    return (json['conversations'] as List)
+        .map(
+          (item) => ConversationSummary.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<StoredConversation> getConversation(String id) async {
+    final response = await _withTimeout(
+      _client.get(
+        _uri('/conversations/${Uri.encodeComponent(id)}'),
+        headers: _headers(),
+      ),
+    );
+    final json = await _readJson(response, 'Gagal membuka percakapan.');
+    return StoredConversation.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<void> saveConversation(
+    String id,
+    String title,
+    List<ChatMessage> messages,
+  ) async {
+    final response = await _withTimeout(
+      _client.put(
+        _uri('/conversations/${Uri.encodeComponent(id)}'),
+        headers: _headers(json: true),
+        body: jsonEncode({
+          'id': id,
+          'title': title,
+          'messages': messages.map((message) => message.toJson()).toList(),
+        }),
+      ),
+    );
+    await _readJson(response, 'Riwayat belum tersimpan.');
+  }
+
+  Future<void> deleteConversation(String id) async {
+    final response = await _withTimeout(
+      _client.delete(
+        _uri('/conversations/${Uri.encodeComponent(id)}'),
+        headers: _headers(),
+      ),
+    );
+    await _readJson(response, 'Gagal menghapus percakapan.');
+  }
+
+  Future<void> submitFeedback({required String rating}) async {
+    final response = await _withTimeout(
+      _client.post(
+        _uri('/feedback'),
+        headers: _headers(json: true),
+        body: jsonEncode({'rating': rating}),
+      ),
+    );
+    await _readJson(response, 'Penilaian belum tersimpan.');
+  }
+
+  Future<void> streamChat({
+    required String question,
+    required String? previousQuestion,
+    required List<HistoryTurn> history,
+    Future<void>? abortTrigger,
+    required void Function(List<Source>, String) onSources,
+    required void Function(String) onDelta,
+    required void Function(bool?, String) onDone,
+    required void Function(String) onError,
+  }) async {
+    final request =
+        http.AbortableRequest(
+            'POST',
+            _uri('/chat/stream'),
+            abortTrigger: abortTrigger,
+          )
+          ..headers.addAll(_headers(json: true))
+          ..body = jsonEncode({
+            'question': question,
+            'previous_question': previousQuestion,
+            'history': history.map((turn) => turn.toJson()).toList(),
+            'stream_mode': 'live',
+          });
+    final response = await _withTimeout(_client.send(request));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = await response.stream.bytesToString();
+      dynamic payload;
+      try {
+        payload = jsonDecode(body);
+      } on FormatException {
+        payload = null;
+      }
+      final detail = payload is Map ? payload['detail'] : null;
+      throw MeurahApiException(
+        detail is String && detail.isNotEmpty
+            ? detail
+            : 'Pertanyaan tidak terkirim (HTTP ${response.statusCode}).',
+      );
+    }
+
+    var buffer = '';
+    await for (final chunk
+        in response.stream
+            .transform(utf8.decoder)
+            .timeout(
+              _streamIdleTimeout,
+              onTimeout: (sink) {
+                sink.addError(
+                  const MeurahApiException(
+                    'Jawaban terhenti terlalu lama. Periksa koneksi lalu coba lagi.',
+                  ),
+                );
+                sink.close();
+              },
+            )) {
+      buffer += chunk;
+      while (true) {
+        final separator = RegExp(r'\r?\n\r?\n').firstMatch(buffer);
+        if (separator == null) break;
+        final event = buffer.substring(0, separator.start);
+        buffer = buffer.substring(separator.end);
+        _dispatchEvent(
+          event,
+          onSources: onSources,
+          onDelta: onDelta,
+          onDone: onDone,
+          onError: onError,
+        );
+      }
+    }
+    if (buffer.trim().isNotEmpty) {
+      _dispatchEvent(
+        buffer,
+        onSources: onSources,
+        onDelta: onDelta,
+        onDone: onDone,
+        onError: onError,
+      );
+    }
+  }
+
+  void _dispatchEvent(
+    String raw, {
+    required void Function(List<Source>, String) onSources,
+    required void Function(String) onDelta,
+    required void Function(bool?, String) onDone,
+    required void Function(String) onError,
+  }) {
+    var event = 'message';
+    final data = <String>[];
+    for (final line in raw.split(RegExp(r'\r?\n'))) {
+      if (line.startsWith('event:')) {
+        event = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        data.add(line.substring(5).trimLeft());
+      }
+    }
+    if (data.isEmpty) return;
+    final payload = jsonDecode(data.join('\n')) as Map<String, dynamic>;
+    switch (event) {
+      case 'sources':
+        onSources(
+          (payload['sources'] as List)
+              .map((item) => Source.fromJson(item as Map<String, dynamic>))
+              .toList(),
+          payload['message_id'] as String,
+        );
+        break;
+      case 'delta':
+        onDelta(payload['text'] as String);
+        break;
+      case 'done':
+        onDone(payload['grounded'] as bool?, payload['message_id'] as String);
+        break;
+      case 'error':
+        onError(payload['message'] as String);
+        break;
+    }
+  }
+}
+
+class MeurahApiException implements Exception {
+  const MeurahApiException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class AuthConfig {
+  const AuthConfig({required this.enabled, this.googleClientId});
+
+  factory AuthConfig.fromJson(Map<String, dynamic> json) => AuthConfig(
+    enabled: json['enabled'] == true,
+    googleClientId: json['google_client_id'] as String?,
+  );
+
+  final bool enabled;
+  final String? googleClientId;
+}
+
+class MeurahUser {
+  const MeurahUser({required this.email, this.name, this.picture});
+
+  factory MeurahUser.fromJson(Map<String, dynamic> json) => MeurahUser(
+    email: json['email'] as String,
+    name: json['name'] as String?,
+    picture: json['picture'] as String?,
+  );
+
+  final String email;
+  final String? name;
+  final String? picture;
+}
+
+class Source {
+  const Source({
+    required this.chunkId,
+    required this.doc,
+    required this.page,
+    required this.score,
+    required this.excerpt,
+  });
+
+  factory Source.fromJson(Map<String, dynamic> json) => Source(
+    chunkId: json['chunk_id'] as String,
+    doc: json['doc'] as String,
+    page: json['page'] as int,
+    score: (json['score'] as num).toDouble(),
+    excerpt: json['excerpt'] as String,
+  );
+
+  final String chunkId;
+  final String doc;
+  final int page;
+  final double score;
+  final String excerpt;
+
+  String get title => _documentTitles[doc] ?? _prettyFileName(doc);
+
+  static const _documentTitles = {
+    'panduan-akademik-universitas-2020.pdf':
+        'Buku Panduan Akademik Universitas Malikussaleh',
+    'pedoman-akademik-fakultas-teknik.pdf': 'Pedoman Akademik Fakultas Teknik',
+    'pedoman-akademik-feb-2023-2024.pdf': 'Buku Pedoman Akademik FEB 2023/2024',
+    'pedoman-akademik-fisip-2025.pdf': 'Buku Panduan Akademik FISIP',
+    'pedoman-akademik-pertanian-2023.pdf':
+        'Panduan Akademik Fakultas Pertanian',
+    'sk-kalender-akademik-2025.pdf':
+        'SK Rektor No. 307 — Kalender Akademik Tahun 2025',
+    'sk-kalender-akademik-perubahan-2026.pdf':
+        'SK Rektor No. 61/UN45/KP/2026 — Perubahan Kalender Akademik',
+    'sop-akademik-fisipol.pdf': 'SOP Bidang Akademik FISIPOL',
+  };
+
+  static String _prettyFileName(String file) => file
+      .replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')
+      .split('-')
+      .map(
+        (part) => part.isEmpty
+            ? part
+            : '${part[0].toUpperCase()}${part.substring(1)}',
+      )
+      .join(' ');
+
+  Map<String, dynamic> toJson() => {
+    'chunk_id': chunkId,
+    'doc': doc,
+    'page': page,
+    'score': score,
+    'excerpt': excerpt,
+  };
+}
+
+class HistoryTurn {
+  const HistoryTurn(this.question, this.answer);
+  final String question;
+  final String answer;
+
+  Map<String, String> toJson() => {'question': question, 'answer': answer};
+}
+
+class ChatMessage {
+  ChatMessage({
+    required this.role,
+    required this.content,
+    this.sources = const [],
+    this.grounded,
+    this.messageId,
+    this.streaming = false,
+    this.searching = false,
+    this.error,
+    this.feedback,
+    this.stopped = false,
+  });
+
+  final String role;
+  String content;
+  List<Source> sources;
+  bool? grounded;
+  String? messageId;
+  bool streaming;
+  bool searching;
+  String? error;
+  String? feedback;
+  bool stopped;
+
+  bool get isUser => role == 'user';
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
+    role: json['role'] as String,
+    content: json['content'] as String,
+    sources: ((json['sources'] as List?) ?? const [])
+        .map((item) => Source.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    grounded: json['grounded'] as bool?,
+    messageId: json['message_id'] as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'role': role,
+    'content': content,
+    'sources': sources.map((source) => source.toJson()).toList(),
+    'grounded': grounded,
+    'message_id': messageId,
+  };
+}
+
+class ConversationSummary {
+  const ConversationSummary({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+    required this.messageCount,
+  });
+
+  factory ConversationSummary.fromJson(Map<String, dynamic> json) =>
+      ConversationSummary(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        updatedAt: (json['updated_at'] as num).toDouble(),
+        messageCount: json['n_messages'] as int,
+      );
+
+  final String id;
+  final String title;
+  final double updatedAt;
+  final int messageCount;
+}
+
+class StoredConversation {
+  const StoredConversation({
+    required this.id,
+    required this.title,
+    required this.messages,
+  });
+
+  factory StoredConversation.fromJson(Map<String, dynamic> json) =>
+      StoredConversation(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        messages: (json['messages'] as List)
+            .map((item) => ChatMessage.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final String id;
+  final String title;
+  final List<ChatMessage> messages;
+}
