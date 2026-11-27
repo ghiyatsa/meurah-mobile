@@ -528,127 +528,6 @@ class _MeurahHomeState extends State<MeurahHome> {
     );
   }
 
-  void _showSources(ChatMessage message, {int? focusIndex}) {
-    if (message.sources.isEmpty) return;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => FractionallySizedBox(
-        heightFactor: 0.82,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-              child: Row(
-                children: [
-                  const Icon(Icons.menu_book_outlined, color: _inkSoft),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Sumber jawaban',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  Text(
-                    '${message.sources.length}',
-                    style: const TextStyle(color: _inkFaint),
-                  ),
-                ],
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Text(
-                'Angka pada jawaban merujuk ke daftar ini.',
-                style: TextStyle(color: _inkSoft),
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                itemCount: message.sources.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final source = message.sources[index];
-                  return Card.outlined(
-                    color: Colors.white,
-                    clipBehavior: Clip.antiAlias,
-                    child: ExpansionTile(
-                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      initiallyExpanded: index == focusIndex,
-                      leading: Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${index + 1}',
-                          style: const TextStyle(
-                            color: _accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        source.title,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text('hlm. ${source.page}'),
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: _surfaceTwo,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            source.excerpt,
-                            style: const TextStyle(
-                              color: _inkSoft,
-                              height: 1.55,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _citationMarkdown(ChatMessage message) {
-    var text = message.content;
-    for (var index = 0; index < message.sources.length; index++) {
-      final source = message.sources[index];
-      final citation = RegExp(
-        r'\[' +
-            RegExp.escape(source.title) +
-            r',\s*hlm\.\s*' +
-            source.page.toString() +
-            r'\]',
-        caseSensitive: false,
-      );
-      text = text.replaceAllMapped(
-        citation,
-        (_) => '[${index + 1}](meurahcite:${index + 1})',
-      );
-    }
-    return text;
-  }
-
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -818,12 +697,7 @@ class _MeurahHomeState extends State<MeurahHome> {
   }
 
   Widget _welcome() {
-    const examples = [
-      'Bagaimana prosedur pengisian KRS bagi mahasiswa aktif?',
-      'Apa syarat mengajukan cuti akademik?',
-      'Kapan batas akhir pembayaran UKT?',
-      'Apa saja syarat kelulusan dan yudisium?',
-    ];
+    const examples = ['Cara isi KRS', 'Syarat cuti', 'Jadwal akademik'];
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
       child: Center(
@@ -833,7 +707,7 @@ class _MeurahHomeState extends State<MeurahHome> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Apa yang ingin kamu ketahui?',
+                'Tanya Meurah',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   color: _ink,
@@ -841,13 +715,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Tanya soal akademik. Jawaban bersumber dari dokumen resmi kampus.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _inkSoft, height: 1.55),
-              ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               ...examples.map(
                 (example) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -863,7 +731,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 13,
+                          vertical: 10,
                         ),
                         child: Row(
                           children: [
@@ -904,37 +772,16 @@ class _MeurahHomeState extends State<MeurahHome> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_messages.isNotEmpty)
-            Row(
-              children: [
-                Icon(
-                  _user == null
-                      ? Icons.schedule_rounded
-                      : Icons.cloud_done_outlined,
-                  size: 16,
-                  color: _inkFaint,
+          if (_saveIssue != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  _saveIssue!,
+                  style: const TextStyle(color: _danger, fontSize: 12),
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    _saveIssue ??
-                        (_user == null
-                            ? 'Tanpa masuk, percakapan ini tidak disimpan.'
-                            : 'Percakapan tersimpan di akun Anda.'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _saveIssue == null ? _inkFaint : _danger,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                if (_user == null && _authConfig?.enabled == true)
-                  TextButton(
-                    onPressed: _showAccountSheet,
-                    child: const Text('Masuk'),
-                  ),
-              ],
+              ),
             ),
           Container(
             padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
@@ -986,12 +833,6 @@ class _MeurahHomeState extends State<MeurahHome> {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Jawaban dapat keliru — periksa rujukan halaman sebelum bertindak.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: _inkFaint, fontSize: 11, height: 1.35),
           ),
         ],
       ),
@@ -1082,21 +923,15 @@ class _MeurahHomeState extends State<MeurahHome> {
                     message.content,
                     style: const TextStyle(height: 1.55, color: _inkSoft),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Coba topik yang lebih spesifik seperti KRS, cuti, UKT, atau kalender akademik.',
-                    style: TextStyle(
-                      color: _inkFaint,
-                      fontSize: 12,
-                      height: 1.45,
-                    ),
-                  ),
                 ],
               ),
             )
           else if (message.content.isNotEmpty)
             MarkdownBody(
-              data: _citationMarkdown(message),
+              data: message.content.replaceAll(
+                RegExp(r'\s*\[[^\]]+,\s*hlm\.\s*\d+\]'),
+                '',
+              ),
               selectable: true,
               softLineBreak: true,
               styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
@@ -1127,15 +962,6 @@ class _MeurahHomeState extends State<MeurahHome> {
               onTapLink: (text, href, title) async {
                 if (href == null) return;
                 final uri = Uri.tryParse(href);
-                if (uri?.scheme == 'meurahcite') {
-                  final index = int.tryParse(uri!.path);
-                  if (index != null &&
-                      index > 0 &&
-                      index <= message.sources.length) {
-                    _showSources(message, focusIndex: index - 1);
-                  }
-                  return;
-                }
                 if (uri != null) {
                   try {
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -1197,13 +1023,6 @@ class _MeurahHomeState extends State<MeurahHome> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 2,
                 children: [
-                  if (message.sources.isNotEmpty)
-                    TextButton.icon(
-                      onPressed: () => _showSources(message),
-                      icon: const Icon(Icons.menu_book_outlined, size: 17),
-                      label: Text('Sumber · ${message.sources.length}'),
-                      style: TextButton.styleFrom(foregroundColor: _inkFaint),
-                    ),
                   IconButton(
                     tooltip: 'Salin jawaban',
                     onPressed: () async {
@@ -1280,12 +1099,12 @@ class _MeurahHomeState extends State<MeurahHome> {
                 const Icon(Icons.history_rounded, size: 34, color: _inkFaint),
                 const SizedBox(height: 14),
                 Text(
-                  'Riwayat percakapan',
+                  'Riwayat',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Masuk dengan Google untuk membuka percakapan tersimpan. Tanpa masuk, percakapan hanya ada di perangkat sampai aplikasi ditutup.',
+                  'Masuk untuk menyimpan dan membuka riwayat.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: _inkSoft, height: 1.55),
                 ),
