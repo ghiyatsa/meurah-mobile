@@ -4,10 +4,31 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val uploadStoreFile = System.getenv("MEURAH_UPLOAD_STORE_FILE")
+val uploadStorePassword = System.getenv("MEURAH_UPLOAD_STORE_PASSWORD")
+val uploadKeyAlias = System.getenv("MEURAH_UPLOAD_KEY_ALIAS")
+val uploadKeyPassword = System.getenv("MEURAH_UPLOAD_KEY_PASSWORD")
+val releaseSigningValues = listOf(uploadStoreFile, uploadStorePassword, uploadKeyAlias, uploadKeyPassword)
+val releaseSigningReady = releaseSigningValues.all { !it.isNullOrBlank() }
+val releaseTaskRequested = gradle.startParameter.taskNames.any { "release" in it.lowercase() }
+
+if (releaseTaskRequested && !releaseSigningReady) {
+    throw GradleException("Build release perlu MEURAH_UPLOAD_STORE_FILE, MEURAH_UPLOAD_STORE_PASSWORD, MEURAH_UPLOAD_KEY_ALIAS, dan MEURAH_UPLOAD_KEY_PASSWORD.")
+}
+
 android {
     namespace = "com.ghiyatsa.meurah_mobile"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+
+    if (releaseSigningReady) {
+        signingConfigs.create("release") {
+            storeFile = file(uploadStoreFile!!)
+            storePassword = uploadStorePassword
+            keyAlias = uploadKeyAlias
+            keyPassword = uploadKeyPassword
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,9 +52,7 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
         }
     }
 }
