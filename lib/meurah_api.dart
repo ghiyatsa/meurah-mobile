@@ -188,7 +188,6 @@ class MeurahApi {
     required String? previousQuestion,
     required List<HistoryTurn> history,
     Future<void>? abortTrigger,
-    required void Function(List<Source>, String) onSources,
     required void Function(String) onDelta,
     required void Function(bool?, String) onDone,
     required void Function(String) onError,
@@ -246,7 +245,6 @@ class MeurahApi {
         buffer = buffer.substring(separator.end);
         _dispatchEvent(
           event,
-          onSources: onSources,
           onDelta: onDelta,
           onDone: onDone,
           onError: onError,
@@ -256,7 +254,6 @@ class MeurahApi {
     if (buffer.trim().isNotEmpty) {
       _dispatchEvent(
         buffer,
-        onSources: onSources,
         onDelta: onDelta,
         onDone: onDone,
         onError: onError,
@@ -266,7 +263,6 @@ class MeurahApi {
 
   void _dispatchEvent(
     String raw, {
-    required void Function(List<Source>, String) onSources,
     required void Function(String) onDelta,
     required void Function(bool?, String) onDone,
     required void Function(String) onError,
@@ -283,14 +279,6 @@ class MeurahApi {
     if (data.isEmpty) return;
     final payload = jsonDecode(data.join('\n')) as Map<String, dynamic>;
     switch (event) {
-      case 'sources':
-        onSources(
-          (payload['sources'] as List)
-              .map((item) => Source.fromJson(item as Map<String, dynamic>))
-              .toList(),
-          payload['message_id'] as String,
-        );
-        break;
       case 'delta':
         onDelta(payload['text'] as String);
         break;
@@ -338,65 +326,6 @@ class MeurahUser {
   final String? picture;
 }
 
-class Source {
-  const Source({
-    required this.chunkId,
-    required this.doc,
-    required this.page,
-    required this.score,
-    required this.excerpt,
-  });
-
-  factory Source.fromJson(Map<String, dynamic> json) => Source(
-    chunkId: json['chunk_id'] as String,
-    doc: json['doc'] as String,
-    page: json['page'] as int,
-    score: (json['score'] as num).toDouble(),
-    excerpt: json['excerpt'] as String,
-  );
-
-  final String chunkId;
-  final String doc;
-  final int page;
-  final double score;
-  final String excerpt;
-
-  String get title => _documentTitles[doc] ?? _prettyFileName(doc);
-
-  static const _documentTitles = {
-    'panduan-akademik-universitas-2020.pdf':
-        'Buku Panduan Akademik Universitas Malikussaleh',
-    'pedoman-akademik-fakultas-teknik.pdf': 'Pedoman Akademik Fakultas Teknik',
-    'pedoman-akademik-feb-2023-2024.pdf': 'Buku Pedoman Akademik FEB 2023/2024',
-    'pedoman-akademik-fisip-2025.pdf': 'Buku Panduan Akademik FISIP',
-    'pedoman-akademik-pertanian-2023.pdf':
-        'Panduan Akademik Fakultas Pertanian',
-    'sk-kalender-akademik-2025.pdf':
-        'SK Rektor No. 307 — Kalender Akademik Tahun 2025',
-    'sk-kalender-akademik-perubahan-2026.pdf':
-        'SK Rektor No. 61/UN45/KP/2026 — Perubahan Kalender Akademik',
-    'sop-akademik-fisipol.pdf': 'SOP Bidang Akademik FISIPOL',
-  };
-
-  static String _prettyFileName(String file) => file
-      .replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')
-      .split('-')
-      .map(
-        (part) => part.isEmpty
-            ? part
-            : '${part[0].toUpperCase()}${part.substring(1)}',
-      )
-      .join(' ');
-
-  Map<String, dynamic> toJson() => {
-    'chunk_id': chunkId,
-    'doc': doc,
-    'page': page,
-    'score': score,
-    'excerpt': excerpt,
-  };
-}
-
 class HistoryTurn {
   const HistoryTurn(this.question, this.answer);
   final String question;
@@ -409,7 +338,6 @@ class ChatMessage {
   ChatMessage({
     required this.role,
     required this.content,
-    this.sources = const [],
     this.grounded,
     this.messageId,
     this.streaming = false,
@@ -421,7 +349,6 @@ class ChatMessage {
 
   final String role;
   String content;
-  List<Source> sources;
   bool? grounded;
   String? messageId;
   bool streaming;
@@ -435,9 +362,6 @@ class ChatMessage {
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
     role: json['role'] as String,
     content: json['content'] as String,
-    sources: ((json['sources'] as List?) ?? const [])
-        .map((item) => Source.fromJson(item as Map<String, dynamic>))
-        .toList(),
     grounded: json['grounded'] as bool?,
     messageId: json['message_id'] as String?,
   );
@@ -445,7 +369,6 @@ class ChatMessage {
   Map<String, dynamic> toJson() => {
     'role': role,
     'content': content,
-    'sources': sources.map((source) => source.toJson()).toList(),
     'grounded': grounded,
     'message_id': messageId,
   };

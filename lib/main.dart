@@ -3,17 +3,16 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'markdown_answer.dart';
 import 'meurah_api.dart';
 
-/// THESIS: A student can ask one academic question and verify the answer at its source.
-/// OWN-WORLD: White surfaces, neutral ink, and the existing Meurah blue for actions and citations.
-/// STORY: Ask, watch the answer arrive, then open its numbered page references.
+/// THESIS: A student can ask one academic question and get a grounded answer from official documents.
+/// OWN-WORLD: White surfaces, neutral ink, and the existing Meurah blue for actions.
+/// STORY: Ask, watch the answer arrive, and read it in place.
 /// FIRST VIEWPORT: Meurah bar, concise welcome and examples, then a composer anchored above navigation.
-/// FORM: Native Android chat with source sheets and adaptive rail on wide screens.
+/// FORM: Native Android chat with an adaptive rail on wide screens.
 void main() => runApp(const MeurahApp());
 
 const _accent = Color(0xFF2563EB);
@@ -243,7 +242,6 @@ class _MeurahHomeState extends State<MeurahHome> {
       if (retry) {
         answer
           ..content = ''
-          ..sources = []
           ..grounded = null
           ..messageId = null
           ..error = null
@@ -303,15 +301,6 @@ class _MeurahHomeState extends State<MeurahHome> {
         previousQuestion: previousQuestion,
         history: turns.length > 3 ? turns.sublist(turns.length - 3) : turns,
         abortTrigger: abort.future,
-        onSources: (sources, messageId) {
-          if (!mounted) return;
-          setState(() {
-            answer
-              ..sources = sources
-              ..messageId = messageId
-              ..searching = false;
-          });
-        },
         onDelta: (text) {
           if (!mounted) return;
           setState(() => answer.content += text);
@@ -519,7 +508,7 @@ class _MeurahHomeState extends State<MeurahHome> {
             ],
             const SizedBox(height: 12),
             const Text(
-              'Meurah adalah alat bantu pencarian informasi, bukan sumber resmi kampus. Periksa dokumen rujukan sebelum bertindak.',
+              'Meurah adalah alat bantu pencarian informasi, bukan sumber resmi kampus. Periksa dokumen resmi sebelum bertindak.',
               style: TextStyle(color: _inkFaint, fontSize: 12, height: 1.45),
             ),
           ],
@@ -927,49 +916,9 @@ class _MeurahHomeState extends State<MeurahHome> {
               ),
             )
           else if (message.content.isNotEmpty)
-            MarkdownBody(
-              data: message.content.replaceAll(
-                RegExp(r'\s*\[[^\]]+,\s*hlm\.\s*\d+\]'),
-                '',
-              ),
-              selectable: true,
-              softLineBreak: true,
-              styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
-                  .copyWith(
-                    p: const TextStyle(color: _ink, fontSize: 15, height: 1.7),
-                    h1: const TextStyle(
-                      color: _ink,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h2: const TextStyle(
-                      color: _ink,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h3: const TextStyle(
-                      color: _ink,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    code: const TextStyle(
-                      color: _ink,
-                      backgroundColor: _surfaceTwo,
-                      fontFamily: 'monospace',
-                    ),
-                    blockquote: const TextStyle(color: _inkSoft, height: 1.55),
-                  ),
-              onTapLink: (text, href, title) async {
-                if (href == null) return;
-                final uri = Uri.tryParse(href);
-                if (uri != null) {
-                  try {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  } catch (_) {
-                    _showMessage('Tautan tidak dapat dibuka.');
-                  }
-                }
-              },
+            ChatMarkdown(
+              content: message.content,
+              onLinkError: () => _showMessage('Tautan tidak dapat dibuka.'),
             )
           else if (message.content.isEmpty && message.error == null)
             const SizedBox.shrink(),

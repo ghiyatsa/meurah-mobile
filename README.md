@@ -1,9 +1,9 @@
 # Meurah Mobile
 
 Aplikasi Flutter Android untuk chat akademik Meurah. Aplikasi memakai API
-FastAPI yang sama dengan frontend web: chat streaming, rujukan halaman,
-feedback, login Google, dan riwayat percakapan. Tanpa login, percakapan hanya
-berada di memori aplikasi dan tidak disimpan.
+FastAPI yang sama dengan frontend web: chat streaming, feedback, login Google,
+dan riwayat percakapan. Tanpa login, percakapan hanya berada di memori aplikasi
+dan tidak disimpan.
 
 ## Menjalankan
 
