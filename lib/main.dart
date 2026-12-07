@@ -18,7 +18,9 @@ void main() => runApp(const MeurahApp());
 const _accent = Color(0xFF2563EB);
 const _ink = Color(0xFF111827);
 const _inkSoft = Color(0xFF4B5563);
-const _inkFaint = Color(0xFF6B7280);
+/// #646b76 = 5,8:1 di atas putih; abu terang #6B7280 hanya 4,4:1 dan gagal
+/// untuk teks sekunder. Nilai ini disamakan dengan token web.
+const _inkFaint = Color(0xFF646B76);
 const _line = Color(0xFFE5E7EB);
 const _surfaceTwo = Color(0xFFF4F4F5);
 const _danger = Color(0xFFB91C1C);
@@ -695,14 +697,22 @@ class _MeurahHomeState extends State<MeurahHome> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const Center(child: _MeurahMark(size: 34)),
+              const SizedBox(height: 12),
               Text(
-                'Tanya Meurah',
+                'Tanya Meurah soal akademik',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   color: _ink,
-                  fontSize: 24,
+                  fontSize: 22,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Meurah menjawab dari dokumen resmi Universitas Malikussaleh, dengan jawaban yang ringkas dan jelas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _inkSoft, fontSize: 13.5, height: 1.5),
               ),
               const SizedBox(height: 20),
               ...examples.map(

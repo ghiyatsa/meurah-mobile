@@ -20,6 +20,13 @@ berikan alamat API saat menjalankan aplikasi:
 flutter run --dart-define=API_BASE_URL=https://alamat-api-anda
 ```
 
+## Pemeriksaan
+
+```sh
+flutter analyze
+flutter test
+```
+
 ## Login Google
 
 Backend harus mengaktifkan `GOOGLE_CLIENT_ID`. Aplikasi mengambil web OAuth
