@@ -886,7 +886,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                 const SizedBox(width: 10),
                 Text(
                   message.searching
-                      ? 'Mencari rujukan akademik…'
+                      ? 'Menelusuri dokumen akademik…'
                       : 'Menyusun jawaban…',
                   style: const TextStyle(color: _inkFaint),
                 ),
