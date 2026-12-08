@@ -39,6 +39,20 @@ agar riwayat dapat dibuka kembali.
 ID harus sama dengan nilai `GOOGLE_CLIENT_ID` backend. Plugin Flutter memakai
 web client ID itu untuk meminta ID token bagi server.
 
+Sidik sertifikat yang dipakai build ini (Google Cloud Console → Credentials →
+OAuth client ID → Android):
+
+| Build | SHA-1 | SHA-256 |
+|---|---|---|
+| Rilis | `65:99:48:D0:F9:F6:04:87:AE:71:EF:80:C2:FB:B1:70:46:5C:7B:2E` | `8D:21:50:F9:03:8C:20:6F:DE:E0:49:AB:22:45:80:45:C0:97:1E:1B:48:A6:FC:14:0A:8E:BB:0D:E3:9B:38:B9` |
+| Debug | `0E:67:22:A6:46:57:19:EC:92:F5:22:7E:60:32:4A:4F:8E:B4:80:CD` | `66:D3:6D:FF:BF:68:51:85:A9:45:01:FC:6C:96:93:D8:74:E3:B3:09:B6:17:EA:58:F2:26:4D:32:BC:31:45:A9` |
+
+Jika tombol masuk gagal dengan kode `10` (`DEVELOPER_ERROR`) atau
+`PlatformException(sign_in_failed)`, hampir selalu package/SHA-1 build yang
+terpasang belum terdaftar. Daftarkan ulang, tunggu ±5 menit, lalu pasang ulang
+APK. Pesan "Google tidak mengirim token masuk" berarti `serverClientId` bukan
+web client ID yang dipakai backend.
+
 ## Build rilis Android
 
 Build release hanya memakai upload keystore yang disediakan lewat environment
