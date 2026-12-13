@@ -109,6 +109,10 @@ class _MeurahHomeState extends State<MeurahHome> {
 
   /// Popup masuk hanya sekali per peluncuran — jangan menghadang berulang.
   bool _loginPrompted = false;
+  bool _updatePrompted = false;
+
+  /// Dialog masuk yang sedang terbuka; popup pembaruan menunggu giliran.
+  Future<void>? _loginGate;
 
   bool get _googleAvailable => _authConfig?.enabled == true;
 
@@ -132,20 +136,22 @@ class _MeurahHomeState extends State<MeurahHome> {
 
   Future<void> _bootstrap() async {
     try {
-      final config = await _api.fetchAuthConfig();
+      final configFuture = _api.fetchAuthConfig();
+      final userFuture = _api.restoreSession();
+      final config = await configFuture;
       if (mounted) setState(() => _authConfig = config);
-      final user = await _api.restoreSession();
+      final user = await userFuture;
       if (!mounted) return;
       setState(() {
         _user = user;
         _connectionIssue = null;
       });
       if (user != null) {
-        await _refreshHistory(silent: true);
+        unawaited(_refreshHistory(silent: true));
       } else {
-        _promptLoginOnce();
+        _loginGate = _promptLoginOnce();
       }
-      await _checkForUpdate();
+      unawaited(_checkForUpdate());
     } catch (error) {
       if (mounted) setState(() => _connectionIssue = error.toString());
     }
@@ -156,7 +162,9 @@ class _MeurahHomeState extends State<MeurahHome> {
     _checkingUpdate = true;
     try {
       final info = await _api.fetchAppUpdateInfo(kCurrentAppVersion);
-      if (mounted) setState(() => _updateInfo = info);
+      if (!mounted) return;
+      setState(() => _updateInfo = info);
+      if (info != null) unawaited(_promptUpdate(info));
     } catch (_) {
       if (mounted) setState(() => _updateInfo = null);
     } finally {
@@ -164,13 +172,43 @@ class _MeurahHomeState extends State<MeurahHome> {
     }
   }
 
+  /// Tawarkan pembaruan sekali per peluncuran, setelah dialog masuk selesai.
+  Future<void> _promptUpdate(AppUpdateInfo info) async {
+    if (_updatePrompted) return;
+    _updatePrompted = true;
+    await _loginGate;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final update = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          info.required ? 'Pembaruan diperlukan' : 'Pembaruan tersedia',
+        ),
+        content: Text(info.message),
+        actions: [
+          if (!info.required)
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Nanti'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Perbarui'),
+          ),
+        ],
+      ),
+    );
+    if (update == true) await _openUpdateLink(info.downloadUrl);
+  }
+
   /// Tawarkan masuk sekali saat aplikasi dibuka tanpa sesi tersimpan.
-  void _promptLoginOnce() {
+  Future<void> _promptLoginOnce() async {
     if (_loginPrompted || !_googleAvailable) return;
     _loginPrompted = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final signIn = await showDialog<bool>(
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final signIn = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => Dialog(
           backgroundColor: Colors.white,
@@ -212,8 +250,7 @@ class _MeurahHomeState extends State<MeurahHome> {
           ),
         ),
       );
-      if (signIn == true) await _signIn();
-    });
+    if (signIn == true) await _signIn();
   }
 
   Future<void> _refreshHistory({bool silent = false}) async {
@@ -237,10 +274,11 @@ class _MeurahHomeState extends State<MeurahHome> {
     }
     try {
       if (!_googleInitialized) {
-        await GoogleSignIn.instance.initialize(
+        final initialize = GoogleSignIn.instance.initialize(
           serverClientId: config!.googleClientId,
         );
         _googleInitialized = true;
+        await initialize;
       }
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw const MeurahApiException(
@@ -258,8 +296,8 @@ class _MeurahHomeState extends State<MeurahHome> {
         _user = user;
         _connectionIssue = null;
       });
-      await _refreshHistory(silent: true);
-      if (_messages.isNotEmpty) await _saveCurrentConversation(silent: true);
+      unawaited(_refreshHistory(silent: true));
+      if (_messages.isNotEmpty) unawaited(_saveCurrentConversation(silent: true));
       _showMessage('Masuk sebagai ${user.email}.');
     } catch (error) {
       if (!error.toString().toLowerCase().contains('canceled')) {
@@ -873,13 +911,7 @@ class _MeurahHomeState extends State<MeurahHome> {
           if (message.streaming && message.content.isEmpty)
             Row(
               children: [
-                SizedBox.square(
-                  dimension: 15,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
+                const _BreathingMark(size: 18),
                 const SizedBox(width: 10),
                 Text(
                   message.searching
@@ -974,6 +1006,7 @@ class _MeurahHomeState extends State<MeurahHome> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Wrap(
+                alignment: WrapAlignment.start,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 0,
                 runSpacing: 4,
@@ -984,10 +1017,15 @@ class _MeurahHomeState extends State<MeurahHome> {
                       await Clipboard.setData(ClipboardData(text: message.content));
                       _showMessage('Jawaban disalin.');
                     },
-                    icon: const Icon(LucideIcons.copy, size: 16),
+                    icon: const Icon(LucideIcons.copy, size: 15),
                     color: _inkFaint,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: Size.zero,
+                      padding: EdgeInsets.zero,
+                    ),
                   ),
                   if (message.messageId != null) ...[
                     IconButton(
@@ -996,9 +1034,14 @@ class _MeurahHomeState extends State<MeurahHome> {
                           ? () => _rateAnswer(message, 'up')
                           : null,
                       color: message.feedback == 'up' ? _accent : _inkFaint,
-                      icon: const Icon(LucideIcons.thumbsUp, size: 16),
+                      icon: const Icon(LucideIcons.thumbsUp, size: 15),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+                      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: Size.zero,
+                        padding: EdgeInsets.zero,
+                      ),
                     ),
                     IconButton(
                       tooltip: 'Jawaban kurang berguna',
@@ -1006,9 +1049,14 @@ class _MeurahHomeState extends State<MeurahHome> {
                           ? () => _rateAnswer(message, 'down')
                           : null,
                       color: message.feedback == 'down' ? _danger : _inkFaint,
-                      icon: const Icon(LucideIcons.thumbsDown, size: 16),
+                      icon: const Icon(LucideIcons.thumbsDown, size: 15),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+                      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: Size.zero,
+                        padding: EdgeInsets.zero,
+                      ),
                     ),
                     if (message.feedback != null)
                       const Text(
@@ -1519,6 +1567,41 @@ class _MeurahMark extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Lambang yang berdenyut pelan saat menunggu jawaban.
+class _BreathingMark extends StatefulWidget {
+  const _BreathingMark({required this.size});
+  final double size;
+
+  @override
+  State<_BreathingMark> createState() => _BreathingMarkState();
+}
+
+class _BreathingMarkState extends State<_BreathingMark>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curve = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.4, end: 1).animate(curve),
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.9, end: 1).animate(curve),
+        child: _MeurahMark(size: widget.size),
+      ),
+    );
+  }
 }
 
 /// Flutter rendering of the same 24x24 paths used by the web logo.
