@@ -30,7 +30,7 @@ const _danger = Color(0xFFB91C1C);
 const _dangerWash = Color(0xFFFEF2F2);
 
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
-const kCurrentAppVersion = '1.2.4';
+const kCurrentAppVersion = '1.2.5';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
@@ -772,12 +772,12 @@ class _MeurahHomeState extends State<MeurahHome> {
               ),
             ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeInOut,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
             alignment: Alignment.bottomCenter,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeInOut,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
               padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -791,7 +791,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                     child: TextField(
                       controller: _input,
                       focusNode: _inputFocus,
-                      minLines: _inputFocus.hasFocus ? 2 : 1,
+                      minLines: 1,
                       maxLines: 5,
                       maxLength: 500,
                       enabled: !_sending,
