@@ -4,20 +4,23 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'markdown_answer.dart';
 import 'meurah_api.dart';
 
-/// THESIS: A student can ask one academic question and get a grounded answer from official documents.
-/// OWN-WORLD: White surfaces, neutral ink, and the existing Meurah blue for actions.
-/// STORY: Ask, watch the answer arrive, and read it in place.
-/// FIRST VIEWPORT: Meurah bar, concise welcome and examples, then a composer anchored above navigation.
-/// FORM: Native Android chat with an adaptive rail on wide screens.
-void main() => runApp(const MeurahApp());
+/// Aplikasi Meurah: percakapan akademik dengan riwayat dan kuota.
+
+void main() {
+  LucideIcons.forceCompileTimeTreeShaking();
+  runApp(const MeurahApp());
+}
 
 const _accent = Color(0xFF2563EB);
 const _ink = Color(0xFF111827);
 const _inkSoft = Color(0xFF4B5563);
+
 /// #646b76 = 5,8:1 di atas putih; abu terang #6B7280 hanya 4,4:1 dan gagal
 /// untuk teks sekunder. Nilai ini disamakan dengan token web.
 const _inkFaint = Color(0xFF646B76);
@@ -25,6 +28,9 @@ const _line = Color(0xFFE5E7EB);
 const _surfaceTwo = Color(0xFFF4F4F5);
 const _danger = Color(0xFFB91C1C);
 const _dangerWash = Color(0xFFFEF2F2);
+
+/// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
+const kCurrentAppVersion = '1.2.4';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
@@ -43,7 +49,11 @@ class MeurahApp extends StatelessWidget {
           error: _danger,
           outline: _line,
         );
-    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      fontFamily: 'GoogleSans',
+    );
     return MaterialApp(
       title: 'Meurah',
       debugShowCheckedModeBanner: false,
@@ -79,7 +89,9 @@ class _MeurahHomeState extends State<MeurahHome> {
   final _api = MeurahApi();
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _inputFocus = FocusNode();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _scaffold = GlobalKey<ScaffoldState>();
   final List<ChatMessage> _messages = [];
   List<ConversationSummary> _conversations = [];
   AuthConfig? _authConfig;
@@ -89,23 +101,30 @@ class _MeurahHomeState extends State<MeurahHome> {
   String? _connectionIssue;
   String? _saveIssue;
   Completer<void>? _abort;
-  int _selectedTab = 0;
   bool _sending = false;
   bool _loadingHistory = false;
-  bool _signingIn = false;
   bool _googleInitialized = false;
+  AppUpdateInfo? _updateInfo;
+  bool _checkingUpdate = false;
+
+  /// Popup masuk hanya sekali per peluncuran — jangan menghadang berulang.
+  bool _loginPrompted = false;
 
   bool get _googleAvailable => _authConfig?.enabled == true;
 
   @override
   void initState() {
     super.initState();
+    _inputFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
     _bootstrap();
   }
 
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     _api.dispose();
     super.dispose();
@@ -121,22 +140,92 @@ class _MeurahHomeState extends State<MeurahHome> {
         _user = user;
         _connectionIssue = null;
       });
-      if (user != null) await _refreshHistory(silent: true);
+      if (user != null) {
+        await _refreshHistory(silent: true);
+      } else {
+        _promptLoginOnce();
+      }
+      await _checkForUpdate();
     } catch (error) {
       if (mounted) setState(() => _connectionIssue = error.toString());
     }
   }
 
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    _checkingUpdate = true;
+    try {
+      final info = await _api.fetchAppUpdateInfo(kCurrentAppVersion);
+      if (mounted) setState(() => _updateInfo = info);
+    } catch (_) {
+      if (mounted) setState(() => _updateInfo = null);
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  /// Tawarkan masuk sekali saat aplikasi dibuka tanpa sesi tersimpan.
+  void _promptLoginOnce() {
+    if (_loginPrompted || !_googleAvailable) return;
+    _loginPrompted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final signIn = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 32),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Text(
+                  'Masuk ke Meurah',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'GoogleSans',
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Simpan riwayat percakapan.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _inkSoft, fontSize: 13.5),
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const Text('Masuk dengan Google'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (signIn == true) await _signIn();
+    });
+  }
+
   Future<void> _refreshHistory({bool silent = false}) async {
     if (_user == null) return;
-    setState(() => _loadingHistory = true);
+    if (!silent) setState(() => _loadingHistory = true);
     try {
       final conversations = await _api.listConversations();
       if (mounted) setState(() => _conversations = conversations);
     } catch (error) {
       if (!silent) _showMessage(error.toString());
     } finally {
-      if (mounted) setState(() => _loadingHistory = false);
+      if (mounted && !silent) setState(() => _loadingHistory = false);
     }
   }
 
@@ -146,7 +235,6 @@ class _MeurahHomeState extends State<MeurahHome> {
       _showMessage('Login Google belum diaktifkan pada layanan ini.');
       return;
     }
-    setState(() => _signingIn = true);
     try {
       if (!_googleInitialized) {
         await GoogleSignIn.instance.initialize(
@@ -177,8 +265,6 @@ class _MeurahHomeState extends State<MeurahHome> {
       if (!error.toString().toLowerCase().contains('canceled')) {
         _showMessage(error.toString());
       }
-    } finally {
-      if (mounted) setState(() => _signingIn = false);
     }
   }
 
@@ -205,7 +291,6 @@ class _MeurahHomeState extends State<MeurahHome> {
       _conversationId = null;
       _conversationTitle = '';
       _saveIssue = null;
-      _selectedTab = 0;
     });
   }
 
@@ -240,7 +325,6 @@ class _MeurahHomeState extends State<MeurahHome> {
             searching: true,
           );
     setState(() {
-      _selectedTab = 0;
       if (retry) {
         answer
           ..content = ''
@@ -302,7 +386,11 @@ class _MeurahHomeState extends State<MeurahHome> {
         question: question,
         previousQuestion: previousQuestion,
         history: turns.length > 3 ? turns.sublist(turns.length - 3) : turns,
+        conversationId: _conversationId,
         abortTrigger: abort.future,
+        onOpen: () async {
+          if (mounted && _user != null) await _refreshHistory(silent: true);
+        },
         onDelta: (text) {
           if (!mounted) return;
           setState(() => answer.content += text);
@@ -339,10 +427,10 @@ class _MeurahHomeState extends State<MeurahHome> {
         });
       }
     }
-    if (receivedDone && answer.error == null && !answer.stopped) {
-      await _saveCurrentConversation(silent: true);
-      if (mounted && _user != null) await _refreshHistory(silent: true);
-    }
+    // Simpan juga saat gagal atau dihentikan: backend sudah mencatat
+    // pertanyaan sejak awal, dan jawaban parsial tetap berguna di riwayat.
+    await _saveCurrentConversation(silent: true);
+    if (mounted && _user != null) await _refreshHistory(silent: true);
   }
 
   void _stopAnswer() {
@@ -379,7 +467,6 @@ class _MeurahHomeState extends State<MeurahHome> {
 
   Future<void> _openConversation(ConversationSummary summary) async {
     if (_sending) return;
-    setState(() => _loadingHistory = true);
     try {
       final conversation = await _api.getConversation(summary.id);
       if (!mounted) return;
@@ -389,13 +476,10 @@ class _MeurahHomeState extends State<MeurahHome> {
         _messages
           ..clear()
           ..addAll(conversation.messages);
-        _selectedTab = 0;
       });
       _scrollToEnd();
     } catch (error) {
       _showMessage(error.toString());
-    } finally {
-      if (mounted) setState(() => _loadingHistory = false);
     }
   }
 
@@ -448,77 +532,6 @@ class _MeurahHomeState extends State<MeurahHome> {
     }
   }
 
-  Future<void> _showAccountSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_user case final user?) ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: _Avatar(name: user.name ?? user.email),
-                title: Text(user.name ?? 'Akun Meurah'),
-                subtitle: Text(user.email),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.logout_rounded),
-                title: const Text('Keluar'),
-                onTap: () async {
-                  Navigator.pop(sheetContext);
-                  await _signOut();
-                },
-              ),
-            ] else ...[
-              Text(
-                'Riwayat percakapan',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Masuk dengan Google untuk menyimpan percakapan dan membukanya lagi kapan saja.',
-                style: TextStyle(color: _inkSoft, height: 1.5),
-              ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: _signingIn || !_googleAvailable
-                    ? null
-                    : () async {
-                        await _signIn();
-                        if (sheetContext.mounted && _user != null) {
-                          Navigator.pop(sheetContext);
-                        }
-                      },
-                icon: _signingIn
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.account_circle_outlined),
-                label: Text(
-                  _authConfig?.enabled == true
-                      ? 'Lanjutkan dengan Google'
-                      : 'Login belum tersedia',
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            const Text(
-              'Meurah adalah alat bantu pencarian informasi, bukan sumber resmi kampus. Periksa dokumen resmi sebelum bertindak.',
-              style: TextStyle(color: _inkFaint, fontSize: 12, height: 1.45),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -540,142 +553,110 @@ class _MeurahHomeState extends State<MeurahHome> {
   Widget build(BuildContext context) {
     return ScaffoldMessenger(
       key: _messenger,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final expanded = constraints.maxWidth >= 720;
-          return Scaffold(
-            appBar: AppBar(
-              leading: expanded
-                  ? null
-                  : IconButton(
-                      tooltip: _selectedTab == 0
-                          ? 'Buka riwayat'
-                          : 'Kembali ke chat',
-                      onPressed: () {
-                        if (_selectedTab == 0) {
-                          setState(() => _selectedTab = 1);
-                          unawaited(_refreshHistory(silent: true));
-                        } else {
-                          setState(() => _selectedTab = 0);
-                        }
-                      },
-                      icon: Icon(
-                        _selectedTab == 0
-                            ? Icons.menu_rounded
-                            : Icons.arrow_back_rounded,
-                      ),
+      child: Scaffold(
+        key: _scaffold,
+        appBar: AppBar(
+          leadingWidth: 48,
+          titleSpacing: 2,
+          leading: IconButton(
+            tooltip: 'Buka riwayat',
+            onPressed: () => _scaffold.currentState?.openDrawer(),
+            icon: const Icon(LucideIcons.panelLeftOpen, size: 20),
+          ),
+          title: _conversationTitle.isEmpty
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _MeurahMark(size: 22),
+                    SizedBox(width: 8),
+                    Text(
+                      'Meurah',
+                      style: TextStyle(fontFamily: 'GoogleSans', fontSize: 18),
                     ),
-              title: _selectedTab == 0
-                  ? _conversationTitle.isEmpty
-                        ? const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _MeurahMark(size: 22),
-                              SizedBox(width: 8),
-                              Text('Meurah'),
-                            ],
-                          )
-                        : Text(
-                            _conversationTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          )
-                  : const Text('Riwayat'),
-              actions: [
-                if (_connectionIssue != null)
-                  Tooltip(
-                    message: 'Layanan belum tersambung',
-                    child: IconButton(
-                      onPressed: _bootstrap,
-                      icon: const Icon(Icons.cloud_off_outlined),
-                    ),
+                  ],
+                )
+              : Text(
+                  _conversationTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'GoogleSans',
+                    fontSize: 18,
                   ),
-                if (_selectedTab == 0)
-                  IconButton(
-                    tooltip: 'Percakapan baru',
-                    onPressed: _sending ? null : _newConversation,
-                    icon: const Icon(Icons.add_rounded),
-                  )
-                else
-                  IconButton(
-                    tooltip: 'Muat ulang riwayat',
-                    onPressed: _loadingHistory ? null : () => _refreshHistory(),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: _user == null ? 'Masuk atau akun' : 'Akun',
-                  onPressed: _showAccountSheet,
-                  icon: _AvatarIcon(user: _user),
                 ),
-                const SizedBox(width: 8),
-              ],
-            ),
-            body: expanded
-                ? SafeArea(
-                    top: false,
-                    child: Row(
-                      children: [
-                        NavigationRail(
-                          selectedIndex: _selectedTab,
-                          onDestinationSelected: (index) =>
-                              setState(() => _selectedTab = index),
-                          labelType: NavigationRailLabelType.all,
-                          leading: const Padding(
-                            padding: EdgeInsets.only(bottom: 20),
-                            child: _MeurahMark(size: 30),
-                          ),
-                          destinations: const [
-                            NavigationRailDestination(
-                              icon: Icon(Icons.chat_bubble_outline_rounded),
-                              selectedIcon: Icon(Icons.chat_bubble_rounded),
-                              label: Text('Tanya'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.history_rounded),
-                              label: Text('Riwayat'),
-                            ),
-                          ],
-                        ),
-                        const VerticalDivider(width: 1, thickness: 1),
-                        Expanded(child: _activePage()),
-                      ],
-                    ),
-                  )
-                : SafeArea(top: false, child: _activePage()),
-          );
-        },
+          actions: [
+            if (_connectionIssue != null)
+              Tooltip(
+                message: 'Layanan belum tersambung',
+                child: IconButton(
+                  onPressed: _bootstrap,
+                  icon: const Icon(LucideIcons.cloudOff),
+                ),
+              ),
+            if (_messages.isNotEmpty)
+              IconButton(
+                tooltip: 'Percakapan baru',
+                onPressed: _sending ? null : _newConversation,
+                icon: const Icon(LucideIcons.messageCirclePlus),
+              ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        drawer: _sidebar(),
+        body: SafeArea(top: false, child: _chatPage()),
       ),
     );
   }
 
-  Widget _activePage() => _selectedTab == 0 ? _chatPage() : _historyPage();
-
   Widget _chatPage() {
+    final empty = _messages.isEmpty;
     return Column(
       children: [
         Expanded(
-          child: _messages.isEmpty
-              ? _welcome()
-              : ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  itemCount: _messages.length,
-                  itemBuilder: (context, index) {
-                    final message = _messages[index];
-                    final question = message.isUser
-                        ? message.content
-                        : index > 0
-                        ? _messages[index - 1].content
-                        : '';
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
-                        child: _messageView(message, question),
-                      ),
-                    );
-                  },
-                ),
+          // Pertanyaan pertama menggantikan layar muka dengan percakapan.
+          // Silang-pudar ringan membuat pergantiannya mengalir, bukan berkedip.
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.02),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+            child: empty
+                ? KeyedSubtree(
+                    key: const ValueKey('welcome'),
+                    child: _welcome(),
+                  )
+                : KeyedSubtree(
+                    key: const ValueKey('thread'),
+                    child: ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      itemCount: _messages.length,
+                      itemBuilder: (context, index) {
+                        final message = _messages[index];
+                        final question = message.isUser
+                            ? message.content
+                            : index > 0
+                            ? _messages[index - 1].content
+                            : '';
+                        return Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            child: _messageView(message, question),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
         ),
         Center(
           child: ConstrainedBox(
@@ -688,76 +669,84 @@ class _MeurahHomeState extends State<MeurahHome> {
   }
 
   Widget _welcome() {
-    const examples = ['Cara isi KRS', 'Syarat cuti', 'Jadwal akademik'];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
-      child: Center(
+    const examples = [
+      'Bagaimana prosedur pengisian KRS bagi mahasiswa aktif?',
+      'Apa syarat mengajukan cuti akademik?',
+      'Kapan batas akhir pembayaran UKT?',
+      'Apa saja syarat kelulusan dan yudisium?',
+    ];
+    return LayoutBuilder(
+      builder: (context, viewport) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 32, 20, 20),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Center(child: _MeurahMark(size: 34)),
-              const SizedBox(height: 12),
-              Text(
-                'Tanya Meurah soal akademik',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: _ink,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Meurah menjawab dari dokumen resmi Universitas Malikussaleh, dengan jawaban yang ringkas dan jelas.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _inkSoft, fontSize: 13.5, height: 1.5),
-              ),
-              const SizedBox(height: 20),
-              ...examples.map(
-                (example) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Material(
-                    color: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: _line),
+          constraints: BoxConstraints(minHeight: viewport.maxHeight - 52),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _MeurahMark(size: 28),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Mau telusuri apa hari ini?',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontFamily: 'GoogleSans',
+                      fontSize: 32,
+                      fontWeight: FontWeight.w600,
+                      height: 1.12,
+                      letterSpacing: -0.6,
                     ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: _sending ? null : () => _ask(example),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Tanyakan soal KRS, UKT, cuti akademik, atau kelulusan. Meurah menjawab dari dokumen resmi Universitas Malikussaleh.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _inkSoft,
+                      fontSize: 14,
+                      height: 1.6,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final example in examples)
+                        Material(
+                          color: Colors.white,
+                          shape: const StadiumBorder(
+                            side: BorderSide(color: _line),
+                          ),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: _sending ? null : () => _ask(example),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
                               child: Text(
                                 example,
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: _inkSoft,
-                                  fontSize: 14,
+                                  fontSize: 12.5,
                                   height: 1.35,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 18,
-                              color: _inkFaint,
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -782,55 +771,63 @@ class _MeurahHomeState extends State<MeurahHome> {
                 ),
               ),
             ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(color: _line),
-              borderRadius: BorderRadius.circular(26),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 5,
-                    maxLength: 500,
-                    enabled: !_sending,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      hintText: 'Tanya soal akademik…',
-                      counterText: '',
-                      contentPadding: EdgeInsets.symmetric(vertical: 9),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeInOut,
+            alignment: Alignment.bottomCenter,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: _line),
+                borderRadius: BorderRadius.circular(_inputFocus.hasFocus ? 20 : 26),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      focusNode: _inputFocus,
+                      minLines: _inputFocus.hasFocus ? 2 : 1,
+                      maxLines: 5,
+                      maxLength: 500,
+                      enabled: !_sending,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        hintText: 'Tanya soal akademik…',
+                        counterText: '',
+                        contentPadding: EdgeInsets.symmetric(vertical: 9),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) {
+                        if (canSend && !_sending) _ask(_input.text);
+                      },
                     ),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) {
-                      if (canSend && !_sending) _ask(_input.text);
-                    },
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: _sending ? 'Hentikan jawaban' : 'Kirim pertanyaan',
-                  onPressed: _sending
-                      ? _stopAnswer
-                      : canSend
-                      ? () => _ask(_input.text)
-                      : null,
-                  style: IconButton.styleFrom(
-                    backgroundColor: _sending ? _ink : _accent,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: _surfaceTwo,
-                    disabledForegroundColor: _inkFaint,
-                    minimumSize: const Size(48, 48),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: _sending ? 'Hentikan jawaban' : 'Kirim pertanyaan',
+                    onPressed: _sending
+                        ? _stopAnswer
+                        : canSend
+                        ? () => _ask(_input.text)
+                        : null,
+                    style: IconButton.styleFrom(
+                      backgroundColor: _sending ? _ink : _accent,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: _surfaceTwo,
+                      disabledForegroundColor: _inkFaint,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: Icon(
+                      _sending ? LucideIcons.square : LucideIcons.arrowUp,
+                    ),
                   ),
-                  icon: Icon(
-                    _sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -907,11 +904,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                 children: [
                   const Row(
                     children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 18,
-                        color: _inkFaint,
-                      ),
+                      Icon(LucideIcons.info, size: 18, color: _inkFaint),
                       SizedBox(width: 8),
                       Text(
                         'Tidak ditemukan di dokumen akademik',
@@ -961,7 +954,7 @@ class _MeurahHomeState extends State<MeurahHome> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => _ask(question, retry: true),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: const Icon(LucideIcons.refreshCw),
                 label: const Text('Coba lagi'),
               ),
             ),
@@ -970,7 +963,7 @@ class _MeurahHomeState extends State<MeurahHome> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => _ask(question, retry: true),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: const Icon(LucideIcons.refreshCw),
                 label: const Text('Coba lagi'),
               ),
             ),
@@ -979,21 +972,22 @@ class _MeurahHomeState extends State<MeurahHome> {
               !message.stopped &&
               message.content.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 6),
               child: Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 2,
+                spacing: 0,
+                runSpacing: 4,
                 children: [
                   IconButton(
                     tooltip: 'Salin jawaban',
                     onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: message.content),
-                      );
+                      await Clipboard.setData(ClipboardData(text: message.content));
                       _showMessage('Jawaban disalin.');
                     },
-                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    icon: const Icon(LucideIcons.copy, size: 16),
                     color: _inkFaint,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
                   ),
                   if (message.messageId != null) ...[
                     IconButton(
@@ -1002,7 +996,9 @@ class _MeurahHomeState extends State<MeurahHome> {
                           ? () => _rateAnswer(message, 'up')
                           : null,
                       color: message.feedback == 'up' ? _accent : _inkFaint,
-                      icon: const Icon(Icons.thumb_up_outlined, size: 18),
+                      icon: const Icon(LucideIcons.thumbsUp, size: 16),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
                     ),
                     IconButton(
                       tooltip: 'Jawaban kurang berguna',
@@ -1010,7 +1006,9 @@ class _MeurahHomeState extends State<MeurahHome> {
                           ? () => _rateAnswer(message, 'down')
                           : null,
                       color: message.feedback == 'down' ? _danger : _inkFaint,
-                      icon: const Icon(Icons.thumb_down_outlined, size: 18),
+                      icon: const Icon(LucideIcons.thumbsDown, size: 16),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
                     ),
                     if (message.feedback != null)
                       const Text(
@@ -1040,155 +1038,439 @@ class _MeurahHomeState extends State<MeurahHome> {
         const SizedBox(height: 4),
         TextButton.icon(
           onPressed: () => _ask(question, retry: true),
-          icon: const Icon(Icons.refresh_rounded),
+          icon: const Icon(LucideIcons.refreshCw),
           label: const Text('Coba lagi'),
         ),
       ],
     ),
   );
 
-  Widget _historyPage() {
-    if (_user == null) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.history_rounded, size: 34, color: _inkFaint),
-                const SizedBox(height: 14),
-                Text(
-                  'Riwayat',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Masuk untuk menyimpan dan membuka riwayat.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: _inkSoft, height: 1.55),
-                ),
-                const SizedBox(height: 18),
-                OutlinedButton.icon(
-                  onPressed: _googleAvailable ? _signIn : null,
-                  icon: const Icon(Icons.account_circle_outlined),
-                  label: const Text('Lanjutkan dengan Google'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    if (_loadingHistory && _conversations.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_conversations.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chat_bubble_outline_rounded,
-                size: 32,
-                color: _inkFaint,
+  /// Panel riwayat — drawer di ponsel, bentuknya mengikuti panel web.
+  Widget _sidebar() {
+    return Drawer(
+      width: min(312.0, MediaQuery.sizeOf(context).width * 0.88),
+      backgroundColor: Colors.white,
+      elevation: 12,
+      shape: const RoundedRectangleBorder(side: BorderSide(color: _line)),
+      child: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 56,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Tutup riwayat',
+                    onPressed: () => Navigator.pop(context),
+                    color: _inkSoft,
+                    icon: const Icon(LucideIcons.panelLeftClose, size: 20),
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        Navigator.pop(context);
+                        _newConversation();
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            _MeurahMark(size: 22),
+                            SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'Meurah',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'GoogleSans',
+                                  fontSize: 20,
+                                  color: _ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ),
-              SizedBox(height: 12),
-              Text('Belum ada riwayat'),
-              SizedBox(height: 6),
-              Text(
-                'Percakapan yang Anda mulai setelah masuk akan tersimpan di sini.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _inkFaint, height: 1.5),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+              child: Material(
+                color: _surfaceTwo,
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _sending
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          _newConversation();
+                        },
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    child: Row(
+                      children: [
+                        _ComposeBadge(),
+                        SizedBox(width: 10),
+                        Text(
+                          'Percakapan baru',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ],
-          ),
+            ),
+            Expanded(child: _historyList()),
+            const Divider(height: 1),
+            if (_updateInfo != null) _updateCard(_updateInfo!),
+            _sidebarFooter(),
+          ],
         ),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _refreshHistory,
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemCount: _conversations.length,
-        separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final conversation = _conversations[index];
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 4,
-              vertical: 4,
-            ),
-            leading: const Icon(
-              Icons.chat_bubble_outline_rounded,
-              color: _inkSoft,
-            ),
-            title: Text(
-              conversation.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              '${conversation.messageCount} pesan · ${_relativeDate(conversation.updatedAt)}',
-            ),
-            trailing: IconButton(
-              tooltip: 'Hapus percakapan',
-              onPressed: () => _deleteConversation(conversation),
-              icon: const Icon(Icons.delete_outline_rounded),
-              color: _inkFaint,
-            ),
-            onTap: _loadingHistory
-                ? null
-                : () => _openConversation(conversation),
-          );
-        },
       ),
     );
   }
 
-  String _relativeDate(double timestamp) {
+  Widget _updateCard(AppUpdateInfo info) {
+    final required = info.required;
+    final color = required ? _danger : _accent;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+      child: Material(
+        color: required ? _dangerWash : const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _openUpdateLink(info.downloadUrl),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              children: [
+                Icon(
+                  required ? LucideIcons.triangleAlert : LucideIcons.info,
+                  size: 18,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        required ? 'Pembaruan diperlukan' : 'Pembaruan tersedia',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        info.message,
+                        style: const TextStyle(
+                          color: _inkSoft,
+                          fontSize: 11,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(LucideIcons.chevronRight, size: 16, color: _inkFaint),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openUpdateLink(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host != 'meurah.ghiyatsa.web.id') {
+      _showMessage('Tautan pembaruan tidak valid.');
+      return;
+    }
+    try {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        _showMessage('Tautan tidak dapat dibuka.');
+      }
+    } catch (_) {
+      _showMessage('Tautan tidak dapat dibuka.');
+    }
+  }
+
+  Widget _historyList() {
+    if (_user == null) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 16),
+        child: Text(
+          'Masuk untuk menyimpan dan membuka riwayat.',
+          style: TextStyle(color: _inkFaint, fontSize: 12.5, height: 1.5),
+        ),
+      );
+    }
+    if (_loadingHistory) {
+      return _historySkeleton();
+    }
+    if (_conversations.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(20, 28, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Belum ada riwayat',
+              style: TextStyle(
+                fontFamily: 'GoogleSans',
+                fontSize: 15,
+                color: _inkSoft,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Percakapan yang Anda mulai akan muncul di sini.',
+              style: TextStyle(color: _inkFaint, fontSize: 11.5, height: 1.5),
+            ),
+          ],
+        ),
+      );
+    }
+    final groups = <String, List<ConversationSummary>>{};
+    for (final item in _conversations) {
+      groups.putIfAbsent(_groupLabel(item.updatedAt), () => []).add(item);
+    }
+    return RefreshIndicator(
+      onRefresh: _refreshHistory,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        children: [
+          for (final group in groups.entries) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 4),
+              child: Text(
+                group.key,
+                style: const TextStyle(
+                  color: _inkFaint,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            for (final item in group.value) _historyRow(item),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Kerangka daftar riwayat — bentuk yang sama dengan baris asli supaya
+  /// panel tidak melompat saat isinya tiba.
+  Widget _historySkeleton() {
+    const widths = [0.8, 0.6, 0.92, 0.66, 0.84, 0.74];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 16, 10, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 64,
+            height: 10,
+            margin: const EdgeInsets.only(left: 8, bottom: 12),
+            decoration: BoxDecoration(
+              color: _line,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          for (final width in widths)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: width,
+                child: Container(
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: _line,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyRow(ConversationSummary item) {
+    final active = item.id == _conversationId;
+    return Material(
+      color: active ? Colors.white : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: _loadingHistory
+            ? null
+            : () {
+                Navigator.pop(context);
+                _openConversation(item);
+              },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 2, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active ? _ink : _inkSoft,
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Hapus percakapan',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                color: _inkFaint,
+                onPressed: () => _deleteConversation(item),
+                icon: const Icon(LucideIcons.trash2, size: 16),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebarFooter() {
+    final user = _user;
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: user == null
+          ? InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _googleAvailable ? _signIn : null,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.circleUser, color: _inkFaint, size: 22),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Masuk dengan Google',
+                            style: TextStyle(
+                              color: _ink,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Simpan riwayat percakapan',
+                            style: TextStyle(color: _inkFaint, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Row(
+              children: [
+                _Avatar(name: user.name ?? user.email, picture: user.picture),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user.name ?? user.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        user.name == null ? 'Akun Google' : user.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _inkFaint, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Keluar',
+                  onPressed: _signOut,
+                  color: _inkFaint,
+                  icon: const Icon(LucideIcons.logOut, size: 18),
+                ),
+              ],
+            ),
+    );
+  }
+
+  String _groupLabel(double timestamp) {
     final date = DateTime.fromMillisecondsSinceEpoch(
       (timestamp * 1000).round(),
     );
     final today = DateTime.now();
-    final day = DateTime(date.year, date.month, date.day);
-    final currentDay = DateTime(today.year, today.month, today.day);
-    if (day == currentDay) return 'Hari ini';
-    if (day == currentDay.subtract(const Duration(days: 1))) return 'Kemarin';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
+    final days = DateTime(
+      today.year,
+      today.month,
+      today.day,
+    ).difference(DateTime(date.year, date.month, date.day)).inDays;
+    if (days <= 0) return 'Hari ini';
+    if (days == 1) return 'Kemarin';
+    if (days < 7) return '7 hari terakhir';
+    if (days < 30) return '30 hari terakhir';
+    return 'Lebih lama';
   }
 }
 
-class _AvatarIcon extends StatelessWidget {
-  const _AvatarIcon({required this.user});
-  final MeurahUser? user;
+class _ComposeBadge extends StatelessWidget {
+  const _ComposeBadge();
 
   @override
-  Widget build(BuildContext context) => user == null
-      ? const Icon(Icons.account_circle_outlined)
-      : _Avatar(name: user!.name ?? user!.email);
+  Widget build(BuildContext context) =>
+      const Icon(LucideIcons.messageCirclePlus, size: 22, color: _accent);
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name});
+  const _Avatar({required this.name, this.picture});
   final String name;
+  final String? picture;
 
   @override
   Widget build(BuildContext context) {
@@ -1199,10 +1481,25 @@ class _Avatar extends StatelessWidget {
         .take(2)
         .map((part) => part[0].toUpperCase())
         .join();
-    return CircleAvatar(
-      backgroundColor: _surfaceTwo,
-      foregroundColor: _inkSoft,
-      child: Text(initials.isEmpty ? '?' : initials),
+    final fallback = Container(
+      color: _surfaceTwo,
+      alignment: Alignment.center,
+      child: Text(
+        initials.isEmpty ? '?' : initials,
+        style: const TextStyle(color: _inkSoft, fontSize: 13),
+      ),
+    );
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 36,
+        child: picture == null || picture!.isEmpty
+            ? fallback
+            : Image.network(
+                picture!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+      ),
     );
   }
 }

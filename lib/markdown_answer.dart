@@ -51,34 +51,45 @@ class ChatMarkdown extends StatelessWidget {
           color: _accent,
           decoration: TextDecoration.underline,
         ),
-        p: const TextStyle(color: _ink, fontSize: 15, height: 1.65),
+        p: const TextStyle(
+          color: _ink,
+          fontFamily: 'GoogleSans',
+          fontSize: 15,
+          height: 1.65,
+        ),
         h1: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 23,
           fontWeight: FontWeight.w600,
         ),
         h2: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 20,
           fontWeight: FontWeight.w600,
         ),
         h3: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
         h4: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 17,
           fontWeight: FontWeight.w600,
         ),
         h5: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
         h6: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -88,7 +99,11 @@ class ChatMarkdown extends StatelessWidget {
           fontFamily: 'monospace',
           fontSize: 13,
         ),
-        blockquote: const TextStyle(color: _inkSoft, height: 1.55),
+        blockquote: const TextStyle(
+          color: _inkSoft,
+          fontFamily: 'GoogleSans',
+          height: 1.55,
+        ),
         blockquotePadding: const EdgeInsets.symmetric(
           horizontal: 12,
           vertical: 10,
@@ -105,15 +120,25 @@ class ChatMarkdown extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
         ),
         listIndent: 20,
-        listBullet: const TextStyle(color: _inkSoft, fontSize: 15),
+        listBullet: const TextStyle(
+          color: _inkSoft,
+          fontFamily: 'GoogleSans',
+          fontSize: 15,
+        ),
         listBulletPadding: const EdgeInsets.only(right: 4),
         checkbox: const TextStyle(color: _accent, fontSize: 17),
         tableHead: const TextStyle(
           color: _ink,
+          fontFamily: 'GoogleSans',
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
-        tableBody: const TextStyle(color: _ink, fontSize: 14, height: 1.45),
+        tableBody: const TextStyle(
+          color: _ink,
+          fontFamily: 'GoogleSans',
+          fontSize: 14,
+          height: 1.45,
+        ),
         tableHeadAlign: TextAlign.left,
         tableColumnWidth: const FixedColumnWidth(180),
         tablePadding: const EdgeInsets.symmetric(vertical: 6),
@@ -154,12 +179,19 @@ class ChatMarkdown extends StatelessWidget {
 }
 
 String _prepareMarkdown(String content) {
-  // Sisa sitasi dari jawaban lama atau model yang masih meniru prompt lama —
-  // fitur sitasi sudah dihapus, jadi penanda seperti "[Buku, hlm. 23]" tidak
-  // boleh tampil.
+  // Buang sisa sitasi lama seperti "[Buku, hlm. 23]".
   final text = content.replaceAll(RegExp(r'\s*\[[^\]]+,\s*hlm\.\s*\d+\]'), '');
-  final lastRow = text.trimRight().split('\n').last.trimLeft();
+  // Samakan butir Unicode dan nomor "1)" ke penanda Markdown standar.
+  final bullets = text.replaceAllMapped(
+    RegExp(r'^(\s*)[•‣◦▪▫∙·]\s*', multiLine: true),
+    (match) => '${match[1]}- ',
+  );
+  final numbered = bullets.replaceAllMapped(
+    RegExp(r'^(\s*)(\d+)\)\s+', multiLine: true),
+    (match) => '${match[1]}${match[2]}. ',
+  );
+  final lastRow = numbered.trimRight().split('\n').last.trimLeft();
   return lastRow.startsWith('|') && !lastRow.endsWith('|')
-      ? '${text.trimRight()} |'
-      : text;
+      ? '${numbered.trimRight()} |'
+      : numbered;
 }

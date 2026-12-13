@@ -14,11 +14,14 @@ class MeurahApi {
 
   static const _sessionKey = 'meurah_session_cookie';
   static const _cookieName = 'meurah_session';
+  static const _guestKey = 'meurah_guest_cookie';
+  static const _guestName = 'meurah_guest';
   static const _requestTimeout = Duration(seconds: 30);
   static const _streamIdleTimeout = Duration(seconds: 150);
   final http.Client _client;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _cookie;
+  String? _guestCookie;
 
   void dispose() => _client.close();
 
@@ -44,11 +47,24 @@ class MeurahApi {
     ),
   );
 
-  Map<String, String> _headers({bool json = false}) => {
-    'Accept': 'application/json',
-    if (json) 'Content-Type': 'application/json',
-    'Cookie': ?_cookie,
-  };
+  Map<String, String> _headers({bool json = false}) {
+    final cookies = [_cookie, _guestCookie].whereType<String>().join('; ');
+    return {
+      'Accept': 'application/json',
+      if (json) 'Content-Type': 'application/json',
+      if (cookies.isNotEmpty) 'Cookie': cookies,
+    };
+  }
+
+  /// Simpan cookie tamu dari respons agar kuota perangkat tidak direset
+  /// setiap permintaan (server menerbitkannya sekali per peramban).
+  Future<void> _captureGuestCookie(http.BaseResponse response) async {
+    final setCookie = response.headers['set-cookie'];
+    if (setCookie == null || !setCookie.startsWith('$_guestName=')) return;
+    final cookie = setCookie.split(';').first.trim();
+    _guestCookie = cookie;
+    await _storage.write(key: _guestKey, value: cookie);
+  }
 
   Future<dynamic> _readJson(http.Response response, String fallback) async {
     dynamic payload;
@@ -72,8 +88,21 @@ class MeurahApi {
     return AuthConfig.fromJson(json as Map<String, dynamic>);
   }
 
+  Future<AppUpdateInfo?> fetchAppUpdateInfo(String currentVersion) async {
+    final response = await _withTimeout(
+      _client.get(
+        _uri('/app/update?version=${Uri.encodeComponent(currentVersion)}'),
+      ),
+    );
+    final json = await _readJson(response, 'Gagal memeriksa pembaruan.');
+    final update = json['update'];
+    if (update is! Map) return null;
+    return AppUpdateInfo.fromJson(Map<String, dynamic>.from(update));
+  }
+
   Future<MeurahUser?> restoreSession() async {
     _cookie = await _storage.read(key: _sessionKey);
+    _guestCookie = await _storage.read(key: _guestKey);
     if (_cookie == null) return null;
     final response = await _withTimeout(
       _client.get(_uri('/auth/me'), headers: _headers()),
@@ -187,7 +216,9 @@ class MeurahApi {
     required String question,
     required String? previousQuestion,
     required List<HistoryTurn> history,
+    String? conversationId,
     Future<void>? abortTrigger,
+    void Function()? onOpen,
     required void Function(String) onDelta,
     required void Function(bool?, String) onDone,
     required void Function(String) onError,
@@ -203,9 +234,11 @@ class MeurahApi {
             'question': question,
             'previous_question': previousQuestion,
             'history': history.map((turn) => turn.toJson()).toList(),
+            'conversation_id': conversationId,
             'stream_mode': 'live',
           });
     final response = await _withTimeout(_client.send(request));
+    await _captureGuestCookie(response);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final body = await response.stream.bytesToString();
       dynamic payload;
@@ -221,6 +254,9 @@ class MeurahApi {
             : 'Pertanyaan tidak terkirim (HTTP ${response.statusCode}).',
       );
     }
+
+    // Respons diterima: percakapan akun sudah tercatat di server.
+    onOpen?.call();
 
     var buffer = '';
     await for (final chunk
@@ -298,6 +334,24 @@ class MeurahApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class AppUpdateInfo {
+  const AppUpdateInfo({
+    required this.required,
+    required this.message,
+    required this.downloadUrl,
+  });
+
+  factory AppUpdateInfo.fromJson(Map<String, dynamic> json) => AppUpdateInfo(
+    required: json['required'] == true,
+    message: json['message'] as String? ?? 'Versi baru tersedia.',
+    downloadUrl: json['download_url'] as String? ?? '',
+  );
+
+  final bool required;
+  final String message;
+  final String downloadUrl;
 }
 
 class AuthConfig {
