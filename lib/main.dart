@@ -29,6 +29,23 @@ const _surfaceTwo = Color(0xFFF4F4F5);
 const _danger = Color(0xFFB91C1C);
 const _dangerWash = Color(0xFFFEF2F2);
 
+/// Sapaan layar muka, berganti tiap hari (7 variasi, indeks dari tanggal).
+/// Sama dengan daftar web agar kedua aplikasi tidak berbeda gaya.
+const _greetings = [
+  'Mau telusuri apa hari ini?',
+  'Ada yang ingin ditanyakan soal akademik?',
+  'Butuh info KRS, UKT, atau cuti?',
+  'Apa yang ingin kamu cari di dokumen akademik?',
+  'Hari ini mau tanya soal apa?',
+  'Silakan tanya soal jadwal kuliah, SKS, atau kelulusan.',
+  'Mau cek aturan akademik yang mana?',
+];
+
+String _greetingForToday() {
+  final days = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000;
+  return _greetings[days % _greetings.length];
+}
+
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
 const kCurrentAppVersion = '1.2.5';
 
@@ -727,7 +744,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                   const _MeurahMark(size: 28),
                   const SizedBox(height: 20),
                   Text(
-                    'Mau telusuri apa hari ini?',
+                    _greetingForToday(),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: _ink,
