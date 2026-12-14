@@ -47,7 +47,7 @@ String _greetingForToday() {
 }
 
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
-const kCurrentAppVersion = '1.2.9';
+const kCurrentAppVersion = '1.3.0';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
@@ -1079,14 +1079,7 @@ class _MeurahHomeState extends State<MeurahHome> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              // Fokus menambah tinggi kotak sedikit, dan animasinya ikut
-              // AnimatedContainer sehingga tidak melompat.
-              padding: EdgeInsets.fromLTRB(
-                14,
-                _inputFocus.hasFocus ? 20 : 8,
-                6,
-                _inputFocus.hasFocus ? 14 : 6,
-              ),
+              padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
               decoration: BoxDecoration(
                 color: Colors.white,
                 border: Border.all(
@@ -1094,10 +1087,18 @@ class _MeurahHomeState extends State<MeurahHome> {
                 ),
                 borderRadius: BorderRadius.circular(_inputFocus.hasFocus ? 20 : 26),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              // Saat fokus, tombol kirim turun ke bawah kolom sehingga area
+              // ketik langsung luas tanpa menunggu beberapa baris teks.
+              child: Stack(
+                alignment: Alignment.bottomRight,
                 children: [
-                  Expanded(
+                  AnimatedPadding(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    padding: EdgeInsets.only(
+                      right: _inputFocus.hasFocus ? 0 : 50,
+                      bottom: _inputFocus.hasFocus ? 52 : 0,
+                    ),
                     child: TextField(
                       controller: _input,
                       focusNode: _inputFocus,
@@ -1109,7 +1110,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       decoration: const InputDecoration(
                         hintText: 'Tanya soal akademik…',
                         counterText: '',
-                        contentPadding: EdgeInsets.symmetric(vertical: 13),
+                        contentPadding: EdgeInsets.symmetric(vertical: 11),
                       ),
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) {
@@ -1117,9 +1118,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       },
                     ),
                   ),
-                  // Ukuran tombol kirim dibuat tetap: kolom yang membesar
-                  // saat fokus tidak ikut menggembungkan tombolnya.
-                  const SizedBox(width: 6),
+                  // Ukuran tombol kirim tetap; posisinya yang berpindah.
                   SizedBox.square(
                     dimension: 44,
                     child: IconButton.filled(
