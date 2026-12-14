@@ -43,5 +43,12 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Android 11+ menyaring aktivitas yang bisa dilihat aplikasi: tanpa
+             deklarasi ini, ACTION_VIEW https (tautan unduhan APK) gagal
+             menemukan peramban walau terpasang. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 </manifest>

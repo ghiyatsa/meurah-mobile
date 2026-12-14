@@ -137,6 +137,7 @@ class _MeurahHomeState extends State<MeurahHome> {
   bool _googleInitialized = false;
   AppUpdateInfo? _updateInfo;
   bool _checkingUpdate = false;
+  bool _drawerOpen = false;
 
   /// Popup masuk hanya sekali per peluncuran — jangan menghadang berulang.
   bool _loginPrompted = false;
@@ -197,6 +198,8 @@ class _MeurahHomeState extends State<MeurahHome> {
       setState(() => _updateInfo = info);
       if (info != null) unawaited(_promptUpdate(info));
     } catch (_) {
+      // Gagal memeriksa bukan alasan mengganggu; kartu pembaruan tetap
+      // muncul di sidebar saat pemeriksaan berikutnya berhasil.
       if (mounted) setState(() => _updateInfo = null);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
@@ -239,49 +242,84 @@ class _MeurahHomeState extends State<MeurahHome> {
     _loginPrompted = true;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    final signIn = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => Dialog(
-          backgroundColor: Colors.white,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 32),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                const Text(
-                  'Masuk ke Meurah',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'GoogleSans',
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Simpan riwayat percakapan.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: _inkSoft, fontSize: 13.5),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(dialogContext, true),
-                    child: const Text('Masuk dengan Google'),
-                  ),
-                ),
-              ],
-            ),
-          ),
+    await _showLoginSheet();
+  }
+
+  /// Lembar masuk dari bawah: penjelasan singkat lalu satu tombol Google.
+  /// Dipakai popup pembuka dan tombol masuk di sidebar.
+  Future<bool> _showLoginSheet() async {
+    if (!_googleAvailable) {
+      _showMessage('Login Google belum diaktifkan pada layanan ini.');
+      return false;
+    }
+    final signIn = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          12,
+          24,
+          24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
         ),
-      );
-    if (signIn == true) await _signIn();
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: _line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const _MeurahMark(size: 34),
+            const SizedBox(height: 16),
+            const Text(
+              'Masuk ke Meurah',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'GoogleSans',
+                fontSize: 21,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Riwayat percakapan tersimpan dan bisa dibuka lagi dari perangkat lain.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _inkSoft, fontSize: 13.5, height: 1.5),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                child: const Text('Masuk dengan Google'),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.pop(sheetContext, false),
+              child: const Text('Nanti'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (signIn != true) return false;
+    final signedIn = await _signIn();
+    // Setelah berhasil, kembali ke layar utama dengan panel riwayat tertutup.
+    if (signedIn && mounted) _scaffold.currentState?.closeDrawer();
+    return signedIn;
   }
 
   Future<void> _refreshHistory({bool silent = false}) async {
@@ -297,11 +335,12 @@ class _MeurahHomeState extends State<MeurahHome> {
     }
   }
 
-  Future<void> _signIn() async {
+  /// Masuk lewat Google. True bila berhasil; pemanggil yang mengatur tampilan.
+  Future<bool> _signIn() async {
     final config = _authConfig;
     if (config?.enabled != true) {
       _showMessage('Login Google belum diaktifkan pada layanan ini.');
-      return;
+      return false;
     }
     try {
       if (!_googleInitialized) {
@@ -322,22 +361,92 @@ class _MeurahHomeState extends State<MeurahHome> {
         throw const MeurahApiException('Google tidak mengirim token masuk.');
       }
       final user = await _api.loginWithGoogle(credential);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _user = user;
         _connectionIssue = null;
       });
-      unawaited(_refreshHistory(silent: true));
+      // Percakapan yang sedang terbuka ikut tersimpan ke akun baru.
       if (_messages.isNotEmpty) unawaited(_saveCurrentConversation(silent: true));
+      unawaited(_refreshHistory(silent: true));
       _showMessage('Masuk sebagai ${user.email}.');
+      return true;
     } catch (error) {
       if (!error.toString().toLowerCase().contains('canceled')) {
         _showMessage(error.toString());
       }
+      return false;
     }
   }
 
+  /// Konfirmasi keluar, lalu kembali ke tampilan tanpa akun.
   Future<void> _signOut() async {
+    final user = _user;
+    if (user == null) return;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          12,
+          24,
+          24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: _line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 22),
+            _Avatar(name: user.name ?? user.email, picture: user.picture),
+            const SizedBox(height: 12),
+            Text(
+              user.name ?? user.email,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            if (user.name != null)
+              Text(
+                user.email,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _inkFaint, fontSize: 12),
+              ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _dangerWash,
+                  foregroundColor: _danger,
+                  minimumSize: const Size.fromHeight(48),
+                  elevation: 0,
+                ),
+                child: const Text('Keluar dari akun'),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.pop(sheetContext, false),
+              child: const Text('Batal'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
     try {
       await _api.logout();
       await GoogleSignIn.instance.signOut();
@@ -347,6 +456,8 @@ class _MeurahHomeState extends State<MeurahHome> {
         _conversations = [];
         _saveIssue = null;
       });
+      // Kembali ke layar utama; percakapan tamu sebelumnya tidak dibuka lagi.
+      _scaffold.currentState?.closeDrawer();
       _showMessage('Anda sudah keluar.');
     } catch (error) {
       _showMessage(error.toString());
@@ -622,9 +733,21 @@ class _MeurahHomeState extends State<MeurahHome> {
   Widget build(BuildContext context) {
     return ScaffoldMessenger(
       key: _messenger,
-      child: Scaffold(
-        key: _scaffold,
-        appBar: AppBar(
+      child: PopScope(
+        // Back saat kolom tanya fokus hanya melepas fokus; drawer yang
+        // sedang terbuka tetap boleh ditutup dengan back.
+        canPop: !_inputFocus.hasFocus || _drawerOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _inputFocus.hasFocus) _inputFocus.unfocus();
+        },
+        child: Scaffold(
+          key: _scaffold,
+          onDrawerChanged: (open) {
+            if (mounted && _drawerOpen != open) {
+              setState(() => _drawerOpen = open);
+            }
+          },
+          appBar: AppBar(
           leadingWidth: 48,
           titleSpacing: 2,
           leading: IconButton(
@@ -673,6 +796,7 @@ class _MeurahHomeState extends State<MeurahHome> {
         ),
         drawer: _sidebar(),
         body: SafeArea(top: false, child: _chatPage()),
+        ),
       ),
     );
   }
@@ -851,9 +975,9 @@ class _MeurahHomeState extends State<MeurahHome> {
               // AnimatedContainer sehingga tidak melompat.
               padding: EdgeInsets.fromLTRB(
                 14,
-                _inputFocus.hasFocus ? 12 : 8,
+                _inputFocus.hasFocus ? 14 : 8,
                 6,
-                _inputFocus.hasFocus ? 8 : 6,
+                _inputFocus.hasFocus ? 10 : 6,
               ),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -885,23 +1009,43 @@ class _MeurahHomeState extends State<MeurahHome> {
                       },
                     ),
                   ),
+                  // Ukuran tombol kirim dibuat tetap: kolom yang membesar
+                  // saat fokus tidak ikut menggembungkan tombolnya.
                   const SizedBox(width: 6),
-                  IconButton.filled(
-                    tooltip: _sending ? 'Hentikan jawaban' : 'Kirim pertanyaan',
-                    onPressed: _sending
-                        ? _stopAnswer
-                        : canSend
-                        ? () => _ask(_input.text)
-                        : null,
-                    style: IconButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: _surfaceTwo,
-                      disabledForegroundColor: _inkFaint,
-                      minimumSize: const Size(48, 48),
-                    ),
-                    icon: Icon(
-                      _sending ? LucideIcons.square : LucideIcons.arrowUp,
+                  SizedBox.square(
+                    dimension: 44,
+                    child: IconButton.filled(
+                      tooltip: _sending ? 'Hentikan jawaban' : 'Kirim pertanyaan',
+                      onPressed: _sending
+                          ? _stopAnswer
+                          : canSend
+                          ? () => _ask(_input.text)
+                          : null,
+                      style: IconButton.styleFrom(
+                        backgroundColor: _accent,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: _surfaceTwo,
+                        disabledForegroundColor: _inkFaint,
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size.square(44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(scale: animation, child: child),
+                        child: Icon(
+                          _sending
+                              ? LucideIcons.square
+                              : LucideIcons.arrowUp,
+                          size: 20,
+                          key: ValueKey<bool>(_sending),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1048,7 +1192,7 @@ class _MeurahHomeState extends State<MeurahHome> {
               child: Wrap(
                 alignment: WrapAlignment.start,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
+                spacing: 10,
                 runSpacing: 4,
                 children: [
                   IconButton(
@@ -1139,7 +1283,11 @@ class _MeurahHomeState extends State<MeurahHome> {
       width: min(312.0, MediaQuery.sizeOf(context).width * 0.88),
       backgroundColor: Colors.white,
       elevation: 12,
-      shape: const RoundedRectangleBorder(side: BorderSide(color: _line)),
+      // Sudut kanan membulat; sisi kiri menempel tepi layar.
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
+        side: BorderSide(color: _line),
+      ),
       child: SafeArea(
         child: Column(
           children: [
@@ -1459,7 +1607,7 @@ class _MeurahHomeState extends State<MeurahHome> {
       child: user == null
           ? InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: _googleAvailable ? _signIn : null,
+              onTap: _googleAvailable ? _showLoginSheet : null,
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                 child: Row(
@@ -1519,8 +1667,13 @@ class _MeurahHomeState extends State<MeurahHome> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Keluar',
-                  onPressed: _signOut,
+                  tooltip: 'Akun dan keluar',
+                  onPressed: () {
+                    // Tutup panel dulu agar lembar konfirmasi tidak
+                    // bertumpuk di atas drawer.
+                    _scaffold.currentState?.closeDrawer();
+                    _signOut();
+                  },
                   color: _inkFaint,
                   icon: const Icon(LucideIcons.logOut, size: 18),
                 ),

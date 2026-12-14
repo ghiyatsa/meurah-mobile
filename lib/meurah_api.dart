@@ -25,7 +25,7 @@ class MeurahApi {
 
   void dispose() => _client.close();
 
-  Uri _uri(String path) {
+  Uri _uri(String path, [Map<String, String>? query]) {
     final base = Uri.parse(_apiBaseUrl);
     if (!base.hasAuthority ||
         base.host.isEmpty ||
@@ -37,7 +37,11 @@ class MeurahApi {
     }
     final basePath = base.path.replaceFirst(RegExp(r'/+$'), '');
     final suffix = path.startsWith('/') ? path : '/$path';
-    return base.replace(path: '$basePath$suffix', query: null, fragment: null);
+    return base.replace(
+      path: '$basePath$suffix',
+      queryParameters: query,
+      fragment: null,
+    );
   }
 
   Future<T> _withTimeout<T>(Future<T> request) => request.timeout(
@@ -90,9 +94,7 @@ class MeurahApi {
 
   Future<AppUpdateInfo?> fetchAppUpdateInfo(String currentVersion) async {
     final response = await _withTimeout(
-      _client.get(
-        _uri('/app/update?version=${Uri.encodeComponent(currentVersion)}'),
-      ),
+      _client.get(_uri('/app/update', {'version': currentVersion})),
     );
     final json = await _readJson(response, 'Gagal memeriksa pembaruan.');
     final update = json['update'];
