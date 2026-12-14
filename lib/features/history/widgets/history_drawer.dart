@@ -41,7 +41,7 @@ class HistoryDrawer extends StatelessWidget {
   final VoidCallback onNewConversation;
   final ValueChanged<ConversationSummary> onOpen;
   final ValueChanged<ConversationSummary> onDelete;
-  final Future<void> Function() onRefresh;
+  final Future<void> Function({bool silent, bool full}) onRefresh;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
   final ValueChanged<String> onUpdateTap;
@@ -104,7 +104,7 @@ class HistoryDrawer extends StatelessWidget {
         ),
       );
     }
-    if (loading) return const HistorySkeleton();
+    if (loading && conversations.isEmpty) return const HistorySkeleton();
     if (conversations.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(20, 28, 20, 16),
@@ -137,7 +137,7 @@ class HistoryDrawer extends StatelessWidget {
       groups.putIfAbsent(groupLabel(item.updatedAt), () => []).add(item);
     }
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: () => onRefresh(full: true),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         children: [

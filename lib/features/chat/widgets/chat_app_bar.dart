@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../app/app_theme.dart';
 import '../../../widgets/meurah_mark.dart';
 
 /// Bilah atas: tombol riwayat, judul percakapan, dan aksi cepat.
@@ -8,6 +9,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ChatAppBar({
     super.key,
     required this.title,
+    this.titleLoading = false,
     required this.connectionIssue,
     required this.showNewConversation,
     required this.sending,
@@ -24,6 +26,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onReconnect;
   final VoidCallback onNewConversation;
 
+  /// Judul percakapan sedang diambil; tampilkan kerangka, bukan "Meurah".
+  final bool titleLoading;
+
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
@@ -37,7 +42,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         onPressed: onOpenDrawer,
         icon: const Icon(LucideIcons.panelLeftOpen, size: 20),
       ),
-      title: title.isEmpty
+      title: titleLoading && title.isEmpty
+          ? const _TitleSkeleton()
+          : title.isEmpty
           ? const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -74,4 +81,22 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
       ],
     );
   }
+}
+
+/// Kerangka judul: lebar tetap supaya bilah tidak melompat saat judul tiba.
+class _TitleSkeleton extends StatelessWidget {
+  const _TitleSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Memuat judul percakapan',
+    child: Container(
+      width: 132,
+      height: 14,
+      decoration: BoxDecoration(
+        color: AppColors.line,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    ),
+  );
 }

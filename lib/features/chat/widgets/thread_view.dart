@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../meurah_api.dart';
 import '../chat_controller.dart';
+import 'conversation_skeleton.dart';
 import 'message_view.dart';
 import 'welcome.dart';
 
@@ -42,7 +43,12 @@ class ThreadView extends StatelessWidget {
           child: child,
         ),
       ),
-      child: messages.isEmpty
+      child: chat.opening
+          ? const KeyedSubtree(
+              key: ValueKey('opening'),
+              child: ConversationSkeleton(),
+            )
+          : messages.isEmpty
           ? KeyedSubtree(
               key: const ValueKey('welcome'),
               child: Welcome(sending: chat.sending, onExample: onAsk),

@@ -4,14 +4,23 @@ import '../../meurah_api.dart';
 import '../chat/chat_controller.dart';
 
 /// Daftar riwayat percakapan akun beserta status pemuatannya.
+///
+/// Daftar disimpan di cache lokal per akun: saat aplikasi dibuka, cache
+/// tampil seketika dan hanya percakapan terbaru yang diambil dari server.
 class HistoryController extends ChangeNotifier {
   HistoryController(this._api, this._chat);
 
   final MeurahApi _api;
   final ChatController _chat;
 
+  /// Jumlah percakapan terbaru yang diambil saat aplikasi dibuka.
+  static const recentLimit = 5;
+
   List<ConversationSummary> conversations = [];
   bool loading = false;
+
+  /// Akun pemilik cache; kosong berarti belum dipulihkan.
+  String? _userKey;
 
   /// Diisi halaman; hanya akun yang punya riwayat.
   bool Function() signedIn = () => false;
@@ -31,23 +40,40 @@ class HistoryController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> refresh({bool silent = false}) async {
+  /// Pasang akun aktif dan tampilkan cache-nya (tanpa jaringan).
+  Future<void> attachUser(String email) async {
+    _userKey = email;
+    final cached = await _api.readHistoryCache(email);
+    if (cached != null && !_disposed) {
+      conversations = cached;
+      _notify();
+    }
+  }
+
+  /// Lepas akun aktif beserta daftarnya.
+  void detachUser() {
+    _userKey = null;
+    clear();
+  }
+
+  /// Muat daftar; tanpa [full] hanya percakapan terbaru (cukup untuk dibuka).
+  Future<void> refresh({bool silent = false, bool full = false}) async {
     if (!signedIn()) return;
     if (!silent) {
       loading = true;
       _notify();
     }
     try {
-      conversations = await _api.listConversations();
+      conversations = await _api.listConversations(
+        limit: full ? null : recentLimit,
+      );
+      final key = _userKey;
+      if (key != null) await _api.writeHistoryCache(key, conversations);
     } catch (error) {
       if (!silent) onError?.call(error.toString());
     } finally {
-      if (!silent) {
-        loading = false;
-        _notify();
-      } else {
-        _notify();
-      }
+      loading = false;
+      _notify();
     }
   }
 
@@ -68,6 +94,8 @@ class HistoryController extends ChangeNotifier {
     try {
       await _chat.delete(summary);
       conversations.removeWhere((item) => item.id == summary.id);
+      final key = _userKey;
+      if (key != null) await _api.writeHistoryCache(key, conversations);
       _notify();
       return true;
     } catch (error) {
@@ -75,7 +103,6 @@ class HistoryController extends ChangeNotifier {
       return false;
     }
   }
-
 }
 
 /// Label kelompok riwayat: hari ini, kemarin, sepekan, sebulan, lalu lama.

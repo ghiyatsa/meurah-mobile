@@ -40,6 +40,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
       if (!mounted) return;
       setConnectionIssue(null);
       if (signedIn) {
+        unawaited(history.attachUser(auth.user!.email));
         unawaited(history.refresh(silent: true));
       } else {
         _loginGate = _promptLoginOnce();
@@ -88,6 +89,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
     scaffold.currentState?.closeDrawer();
     resetConversation();
     showMessage('Masuk sebagai ${auth.user?.email}.');
+    unawaited(history.attachUser(auth.user!.email));
     unawaited(history.refresh(silent: true));
     return true;
   }
@@ -101,7 +103,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
       signOut: auth.signOut,
     );
     if (!ok || !mounted) return;
-    history.clear();
+    history.detachUser();
     scaffold.currentState?.closeDrawer();
     resetConversation();
     showMessage('Anda sudah keluar.');

@@ -21,6 +21,9 @@ class ChatController extends ChangeNotifier {
   String? saveIssue;
   bool sending = false;
 
+  /// Isi percakapan dari riwayat sedang diambil.
+  bool opening = false;
+
   /// Diisi halaman saat pengguna masuk; penyimpanan hanya untuk akun.
   bool Function() signedIn = () => false;
 
@@ -207,6 +210,8 @@ class ChatController extends ChangeNotifier {
 
   Future<void> open(ConversationSummary summary) async {
     if (sending) return;
+    opening = true;
+    _notify();
     try {
       final conversation = await _api.getConversation(summary.id);
       conversationId = conversation.id;
@@ -214,10 +219,12 @@ class ChatController extends ChangeNotifier {
       messages
         ..clear()
         ..addAll(conversation.messages);
-      _notify();
       onMessagesChanged?.call();
     } catch (error) {
       onError?.call(error.toString());
+    } finally {
+      opening = false;
+      _notify();
     }
   }
 

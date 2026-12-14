@@ -159,6 +159,7 @@ class _ChatPageState extends State<ChatPage>
           },
           appBar: ChatAppBar(
             title: _chat.conversationTitle,
+            titleLoading: _chat.opening,
             connectionIssue: _connectionIssue != null,
             showNewConversation: _chat.messages.isNotEmpty,
             sending: _chat.sending,

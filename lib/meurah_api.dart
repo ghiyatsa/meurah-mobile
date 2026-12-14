@@ -16,6 +16,7 @@ class MeurahApi {
   static const _cookieName = 'meurah_session';
   static const _guestKey = 'meurah_guest_cookie';
   static const _guestName = 'meurah_guest';
+  static const _historyCachePrefix = 'meurah_history_';
   static const _requestTimeout = Duration(seconds: 30);
   static const _streamIdleTimeout = Duration(seconds: 150);
   final http.Client _client;
@@ -102,6 +103,11 @@ class MeurahApi {
     return AppUpdateInfo.fromJson(Map<String, dynamic>.from(update));
   }
 
+  /// Pulihkan akun dari cookie tersimpan.
+  ///
+  /// Hanya penolakan tegas server (401/403) yang menghapus cookie; kegagalan
+  /// jaringan atau server 5xx membiarkannya, supaya sesi tidak hilang hanya
+  /// karena sinyal buruk.
   Future<MeurahUser?> restoreSession() async {
     _cookie = await _storage.read(key: _sessionKey);
     _guestCookie = await _storage.read(key: _guestKey);
@@ -109,11 +115,13 @@ class MeurahApi {
     final response = await _withTimeout(
       _client.get(_uri('/auth/me'), headers: _headers()),
     );
-    final json = await _readJson(response, 'Gagal memeriksa sesi.');
-    if (json['authenticated'] != true || json['user'] is! Map) {
+    if (response.statusCode == 401 || response.statusCode == 403) {
       await clearSession();
       return null;
     }
+    if (response.statusCode >= 500) return null;
+    final json = await _readJson(response, 'Gagal memeriksa sesi.');
+    if (json['authenticated'] != true || json['user'] is! Map) return null;
     return MeurahUser.fromJson(json['user'] as Map<String, dynamic>);
   }
 
@@ -151,9 +159,14 @@ class MeurahApi {
     await _storage.delete(key: _sessionKey);
   }
 
-  Future<List<ConversationSummary>> listConversations() async {
+  /// Daftar riwayat akun. [limit] membatasi ke percakapan terbaru supaya
+  /// pembukaan aplikasi tidak menarik seluruh riwayat sekaligus.
+  Future<List<ConversationSummary>> listConversations({int? limit}) async {
     final response = await _withTimeout(
-      _client.get(_uri('/conversations'), headers: _headers()),
+      _client.get(
+        _uri('/conversations', limit == null ? null : {'limit': '$limit'}),
+        headers: _headers(),
+      ),
     );
     final json = await _readJson(response, 'Gagal memuat riwayat.');
     return (json['conversations'] as List)
@@ -162,6 +175,35 @@ class MeurahApi {
         )
         .toList();
   }
+
+  /// Cache daftar riwayat per akun (JSON ringkas) agar panel langsung terisi
+  /// saat aplikasi dibuka tanpa menunggu jaringan.
+  Future<List<ConversationSummary>?> readHistoryCache(String userKey) async {
+    final raw = await _storage.read(key: '$_historyCachePrefix$userKey');
+    if (raw == null) return null;
+    try {
+      return (jsonDecode(raw) as List)
+          .map(
+            (item) => ConversationSummary.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList();
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> writeHistoryCache(
+    String userKey,
+    List<ConversationSummary> items,
+  ) => _storage.write(
+    key: '$_historyCachePrefix$userKey',
+    value: jsonEncode([for (final item in items) item.toJson()]),
+  );
+
+  Future<void> clearHistoryCache(String userKey) =>
+      _storage.delete(key: '$_historyCachePrefix$userKey');
 
   Future<StoredConversation> getConversation(String id) async {
     final response = await _withTimeout(
@@ -450,6 +492,13 @@ class ConversationSummary {
   final String title;
   final double updatedAt;
   final int messageCount;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'updated_at': updatedAt,
+    'n_messages': messageCount,
+  };
 }
 
 class StoredConversation {
