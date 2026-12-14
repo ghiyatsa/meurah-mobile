@@ -47,7 +47,7 @@ String _greetingForToday() {
 }
 
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
-const kCurrentAppVersion = '1.2.6';
+const kCurrentAppVersion = '1.2.7';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
@@ -88,6 +88,20 @@ class MeurahApp extends StatelessWidget {
         inputDecorationTheme: const InputDecorationTheme(
           border: InputBorder.none,
           hintStyle: TextStyle(color: _inkFaint),
+        ),
+        // Pesan singkat mengambang di atas kolom tanya, bukan menempel polos
+        // di tepi bawah layar.
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _ink,
+          contentTextStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            height: 1.4,
+          ),
+          elevation: 2,
+          insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
       home: const MeurahHome(),
@@ -645,14 +659,14 @@ class _MeurahHomeState extends State<MeurahHome> {
                 message: 'Layanan belum tersambung',
                 child: IconButton(
                   onPressed: _bootstrap,
-                  icon: const Icon(LucideIcons.cloudOff),
+                  icon: const Icon(LucideIcons.cloudOff, size: 20),
                 ),
               ),
             if (_messages.isNotEmpty)
               IconButton(
                 tooltip: 'Percakapan baru',
                 onPressed: _sending ? null : _newConversation,
-                icon: const Icon(LucideIcons.messageCirclePlus),
+                icon: const Icon(LucideIcons.messageCirclePlus, size: 20),
               ),
             const SizedBox(width: 8),
           ],
@@ -831,12 +845,21 @@ class _MeurahHomeState extends State<MeurahHome> {
             curve: Curves.easeOutCubic,
             alignment: Alignment.bottomCenter,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
+              duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
+              // Fokus menambah tinggi kotak sedikit, dan animasinya ikut
+              // AnimatedContainer sehingga tidak melompat.
+              padding: EdgeInsets.fromLTRB(
+                14,
+                _inputFocus.hasFocus ? 12 : 8,
+                6,
+                _inputFocus.hasFocus ? 8 : 6,
+              ),
               decoration: BoxDecoration(
                 color: Colors.white,
-                border: Border.all(color: _line),
+                border: Border.all(
+                  color: _inputFocus.hasFocus ? _accent : _line,
+                ),
                 borderRadius: BorderRadius.circular(_inputFocus.hasFocus ? 20 : 26),
               ),
               child: Row(
@@ -854,7 +877,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       decoration: const InputDecoration(
                         hintText: 'Tanya soal akademik…',
                         counterText: '',
-                        contentPadding: EdgeInsets.symmetric(vertical: 9),
+                        contentPadding: EdgeInsets.symmetric(vertical: 11),
                       ),
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) {
@@ -871,7 +894,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                         ? () => _ask(_input.text)
                         : null,
                     style: IconButton.styleFrom(
-                      backgroundColor: _sending ? _ink : _accent,
+                      backgroundColor: _accent,
                       foregroundColor: Colors.white,
                       disabledBackgroundColor: _surfaceTwo,
                       disabledForegroundColor: _inkFaint,
@@ -1025,7 +1048,7 @@ class _MeurahHomeState extends State<MeurahHome> {
               child: Wrap(
                 alignment: WrapAlignment.start,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 0,
+                spacing: 6,
                 runSpacing: 4,
                 children: [
                   IconButton(
@@ -1037,7 +1060,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                     icon: const Icon(LucideIcons.copy, size: 15),
                     color: _inkFaint,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    constraints: const BoxConstraints.tightFor(width: 32, height: 32),
                     style: IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       minimumSize: Size.zero,
@@ -1053,7 +1076,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       color: message.feedback == 'up' ? _accent : _inkFaint,
                       icon: const Icon(LucideIcons.thumbsUp, size: 15),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: Size.zero,
@@ -1068,7 +1091,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       color: message.feedback == 'down' ? _danger : _inkFaint,
                       icon: const Icon(LucideIcons.thumbsDown, size: 15),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: Size.zero,
