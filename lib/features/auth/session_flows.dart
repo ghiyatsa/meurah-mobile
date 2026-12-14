@@ -1,0 +1,115 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../meurah_api.dart';
+import '../auth/auth_controller.dart';
+import '../auth/widgets/login_sheet.dart';
+import '../auth/widgets/sign_out_sheet.dart';
+import '../chat/chat_controller.dart';
+import '../history/history_controller.dart';
+import '../update/open_update_link.dart';
+import '../update/update_controller.dart';
+import '../update/widgets/update_prompt.dart';
+
+/// Alur sesi yang butuh pohon widget: muat awal, tawaran masuk/pembaruan
+/// sekali per peluncuran, lembar masuk dan keluar.
+mixin SessionFlows<T extends StatefulWidget> on State<T> {
+  AuthController get auth;
+  UpdateController get update;
+  HistoryController get history;
+  ChatController get chat;
+  GlobalKey<ScaffoldState> get scaffold;
+
+  void showMessage(String message);
+  void resetConversation();
+  void setConnectionIssue(String? issue);
+
+  bool _loginPrompted = false;
+  bool _updatePrompted = false;
+  Future<void>? _loginGate;
+
+  bool get signedIn => auth.user != null;
+
+  Future<void> bootstrap() async {
+    try {
+      final configFuture = auth.loadConfig();
+      final userFuture = auth.restore();
+      await configFuture;
+      await userFuture;
+      if (!mounted) return;
+      setConnectionIssue(null);
+      if (signedIn) {
+        unawaited(history.refresh(silent: true));
+      } else {
+        _loginGate = _promptLoginOnce();
+      }
+      unawaited(update.check());
+    } catch (error) {
+      if (mounted) setConnectionIssue(error.toString());
+    }
+  }
+
+  Future<void> _promptLoginOnce() async {
+    if (_loginPrompted || !auth.googleAvailable) return;
+    _loginPrompted = true;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await openLoginSheet();
+  }
+
+  Future<void> _promptUpdate(AppUpdateInfo info) async {
+    if (_updatePrompted) return;
+    _updatePrompted = true;
+    await _loginGate;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await showUpdatePrompt(
+      context,
+      info,
+      onConfirm: (url) async {
+        final issue = await openUpdateLink(url);
+        if (issue != null) showMessage(issue);
+      },
+    );
+  }
+
+  /// Pasang callback pembaruan; panggil sekali saat init.
+  void bindUpdatePrompt() => update.onAvailable = _promptUpdate;
+
+  Future<bool> openLoginSheet() async {
+    if (!auth.googleAvailable) {
+      showMessage('Login Google belum diaktifkan pada layanan ini.');
+      return false;
+    }
+    final ok = await showLoginSheet(context, signIn: auth.signIn);
+    if (!ok || !mounted) return false;
+    scaffold.currentState?.closeDrawer();
+    resetConversation();
+    showMessage('Masuk sebagai ${auth.user?.email}.');
+    unawaited(history.refresh(silent: true));
+    return true;
+  }
+
+  Future<void> openSignOutSheet() async {
+    final user = auth.user;
+    if (user == null) return;
+    final ok = await showSignOutSheet(
+      context,
+      user: user,
+      signOut: auth.signOut,
+    );
+    if (!ok || !mounted) return;
+    history.clear();
+    scaffold.currentState?.closeDrawer();
+    resetConversation();
+    showMessage('Anda sudah keluar.');
+  }
+
+  void handleUpdateTap(String url) {
+    unawaited(() async {
+      final issue = await openUpdateLink(url);
+      if (issue != null) showMessage(issue);
+    }());
+  }
+}
