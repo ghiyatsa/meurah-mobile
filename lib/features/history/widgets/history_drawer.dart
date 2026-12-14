@@ -72,7 +72,12 @@ class HistoryDrawer extends StatelessWidget {
               user: user,
               googleAvailable: googleAvailable,
               onLogin: onLogin,
-              onSignOut: onSignOut,
+              // Tutup panel dulu agar lembar konfirmasi tidak bertumpuk
+              // di atas drawer.
+              onSignOut: () {
+                Navigator.pop(context);
+                onSignOut();
+              },
             ),
           ],
         ),

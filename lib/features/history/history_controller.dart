@@ -19,11 +19,23 @@ class HistoryController extends ChangeNotifier {
   /// Dipanggil saat pemuatan diam-diam gagal butuh pesan ke pengguna.
   void Function(String message)? onError;
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> refresh({bool silent = false}) async {
     if (!signedIn()) return;
     if (!silent) {
       loading = true;
-      notifyListeners();
+      _notify();
     }
     try {
       conversations = await _api.listConversations();
@@ -32,9 +44,9 @@ class HistoryController extends ChangeNotifier {
     } finally {
       if (!silent) {
         loading = false;
-        notifyListeners();
+        _notify();
       } else {
-        notifyListeners();
+        _notify();
       }
     }
   }
@@ -43,7 +55,7 @@ class HistoryController extends ChangeNotifier {
   void clear() {
     conversations = [];
     loading = false;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> open(ConversationSummary summary) async {
@@ -56,7 +68,7 @@ class HistoryController extends ChangeNotifier {
     try {
       await _chat.delete(summary);
       conversations.removeWhere((item) => item.id == summary.id);
-      notifyListeners();
+      _notify();
       return true;
     } catch (error) {
       onError?.call(error.toString());
@@ -64,14 +76,6 @@ class HistoryController extends ChangeNotifier {
     }
   }
 
-  /// Kelompokkan riwayat menurut label waktu untuk panel samping.
-  Map<String, List<ConversationSummary>> get grouped {
-    final groups = <String, List<ConversationSummary>>{};
-    for (final item in conversations) {
-      groups.putIfAbsent(groupLabel(item.updatedAt), () => []).add(item);
-    }
-    return groups;
-  }
 }
 
 /// Label kelompok riwayat: hari ini, kemarin, sepekan, sebulan, lalu lama.

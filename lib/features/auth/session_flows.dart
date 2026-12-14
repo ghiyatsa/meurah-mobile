@@ -84,6 +84,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
     }
     final ok = await showLoginSheet(context, signIn: auth.signIn);
     if (!ok || !mounted) return false;
+    setConnectionIssue(null);
     scaffold.currentState?.closeDrawer();
     resetConversation();
     showMessage('Masuk sebagai ${auth.user?.email}.');

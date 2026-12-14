@@ -40,8 +40,17 @@ class ChatController extends ChangeNotifier {
   }
 
   Completer<void>? _abort;
+  bool _disposed = false;
 
-  void _notify() => notifyListeners();
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Kosongkan percakapan aktif dan batalkan stream yang berjalan.
   void reset() {
@@ -124,7 +133,7 @@ class ChatController extends ChangeNotifier {
         conversationId: conversationId,
         abortTrigger: abort.future,
         onOpen: () async {
-          if (signedIn()) await onAnswerFinished?.call();
+          if (!_disposed && signedIn()) await onAnswerFinished?.call();
         },
         onDelta: (text) {
           answer.content += text;
@@ -161,7 +170,7 @@ class ChatController extends ChangeNotifier {
     // Simpan juga saat gagal atau dihentikan: backend sudah mencatat
     // pertanyaan sejak awal, dan jawaban parsial tetap berguna di riwayat.
     await saveCurrentConversation(silent: true);
-    if (signedIn()) await onAnswerFinished?.call();
+    if (!_disposed && signedIn()) await onAnswerFinished?.call();
   }
 
   void stopAnswer() {

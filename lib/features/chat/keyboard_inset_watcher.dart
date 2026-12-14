@@ -16,6 +16,7 @@ mixin KeyboardInsetWatcher<T extends StatefulWidget>
 
   @override
   void didChangeMetrics() {
+    if (!mounted) return;
     final nowVisible = View.of(context).viewInsets.bottom > 0;
     if (shouldUnfocus(
       wasVisible: _keyboardWasVisible,
