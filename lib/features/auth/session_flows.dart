@@ -40,7 +40,10 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
       if (!mounted) return;
       setConnectionIssue(null);
       if (signedIn) {
-        unawaited(history.attachUser(auth.user!.email));
+        // Cache dibaca lebih dulu: daftar langsung tampil dan kunci akun
+        // sudah terpasang sebelum penyegaran menyimpan hasilnya.
+        await history.attachUser(auth.user!.email);
+        if (!mounted) return;
         unawaited(history.refresh(silent: true));
       } else {
         _loginGate = _promptLoginOnce();

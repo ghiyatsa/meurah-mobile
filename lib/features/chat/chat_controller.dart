@@ -210,6 +210,11 @@ class ChatController extends ChangeNotifier {
 
   Future<void> open(ConversationSummary summary) async {
     if (sending) return;
+    // Judul langsung berganti saat baris riwayat ditekan, bukan menunggu
+    // isi percakapan selesai diambil dari server.
+    final previousTitle = conversationTitle;
+    final previousId = conversationId;
+    conversationTitle = summary.title;
     opening = true;
     _notify();
     try {
@@ -221,6 +226,8 @@ class ChatController extends ChangeNotifier {
         ..addAll(conversation.messages);
       onMessagesChanged?.call();
     } catch (error) {
+      conversationTitle = previousTitle;
+      conversationId = previousId;
       onError?.call(error.toString());
     } finally {
       opening = false;

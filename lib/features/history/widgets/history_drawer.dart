@@ -104,6 +104,8 @@ class HistoryDrawer extends StatelessWidget {
         ),
       );
     }
+    // Kerangka hanya saat memang belum ada yang bisa ditampilkan; cache yang
+    // sudah ada tidak ditutup oleh penyegaran diam-diam.
     if (loading && conversations.isEmpty) return const HistorySkeleton();
     if (conversations.isEmpty) {
       return const Padding(

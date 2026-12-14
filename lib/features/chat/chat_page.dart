@@ -157,15 +157,24 @@ class _ChatPageState extends State<ChatPage>
           onDrawerChanged: (open) {
             if (mounted) setState(() => _drawerOpen = open);
           },
-          appBar: ChatAppBar(
-            title: _chat.conversationTitle,
-            titleLoading: _chat.opening,
-            connectionIssue: _connectionIssue != null,
-            showNewConversation: _chat.messages.isNotEmpty,
-            sending: _chat.sending,
-            onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
-            onReconnect: bootstrap,
-            onNewConversation: resetConversation,
+          // Bilah atas ikut mendengarkan percakapan: judul berubah tepat saat
+          // percakapan dipilih, bukan saat halaman kebetulan di-rebuild
+          // (mis. ketika drawer dibuka).
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(kToolbarHeight),
+            child: ListenableBuilder(
+              listenable: _chat,
+              builder: (context, _) => ChatAppBar(
+                title: _chat.conversationTitle,
+                titleLoading: _chat.opening,
+                connectionIssue: _connectionIssue != null,
+                showNewConversation: _chat.messages.isNotEmpty,
+                sending: _chat.sending,
+                onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
+                onReconnect: bootstrap,
+                onNewConversation: resetConversation,
+              ),
+            ),
           ),
           drawer: ChatDrawer(
             chat: _chat,

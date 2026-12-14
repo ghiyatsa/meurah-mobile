@@ -59,7 +59,8 @@ class HistoryController extends ChangeNotifier {
   /// Muat daftar; tanpa [full] hanya percakapan terbaru (cukup untuk dibuka).
   Future<void> refresh({bool silent = false, bool full = false}) async {
     if (!signedIn()) return;
-    if (!silent) {
+    // Tanpa cache, kerangka riwayat tetap tampil walau penyegaran diam-diam.
+    if (!silent || conversations.isEmpty) {
       loading = true;
       _notify();
     }
