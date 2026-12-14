@@ -47,7 +47,7 @@ String _greetingForToday() {
 }
 
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
-const kCurrentAppVersion = '1.3.0';
+const kCurrentAppVersion = '1.3.1';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
@@ -116,7 +116,8 @@ class MeurahHome extends StatefulWidget {
   State<MeurahHome> createState() => _MeurahHomeState();
 }
 
-class _MeurahHomeState extends State<MeurahHome> {
+class _MeurahHomeState extends State<MeurahHome>
+    with WidgetsBindingObserver {
   final _api = MeurahApi();
   final _input = TextEditingController();
   final _scroll = ScrollController();
@@ -154,7 +155,14 @@ class _MeurahHomeState extends State<MeurahHome> {
     _inputFocus.addListener(() {
       if (mounted) setState(() {});
     });
+    WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+  }
+
+  @override
+  void didChangeMetrics() {
+    final visible = View.of(context).viewInsets.bottom > 0;
+    if (!visible && _inputFocus.hasFocus) _inputFocus.unfocus();
   }
 
   @override
@@ -163,6 +171,7 @@ class _MeurahHomeState extends State<MeurahHome> {
     _inputFocus.dispose();
     _scroll.dispose();
     _api.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
