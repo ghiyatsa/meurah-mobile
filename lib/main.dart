@@ -246,80 +246,134 @@ class _MeurahHomeState extends State<MeurahHome> {
   }
 
   /// Lembar masuk dari bawah: penjelasan singkat lalu satu tombol Google.
-  /// Dipakai popup pembuka dan tombol masuk di sidebar.
+  /// Dipakai popup pembuka dan tombol masuk di sidebar. Lembar baru ditutup
+  /// setelah proses masuk benar-benar selesai.
   Future<bool> _showLoginSheet() async {
     if (!_googleAvailable) {
       _showMessage('Login Google belum diaktifkan pada layanan ini.');
       return false;
     }
-    final signIn = await showModalBottomSheet<bool>(
+    final signedIn = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          12,
-          24,
-          24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: _line,
-                borderRadius: BorderRadius.circular(2),
+      builder: (sheetContext) {
+        var busy = false;
+        String? error;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> signIn() async {
+              setSheetState(() {
+                busy = true;
+                error = null;
+              });
+              final message = await _signIn();
+              if (!sheetContext.mounted) return;
+              if (message == null) {
+                Navigator.pop(sheetContext, true);
+              } else {
+                setSheetState(() {
+                  busy = false;
+                  error = message.isEmpty ? null : message;
+                });
+              }
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                24,
+                12,
+                24,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
-            ),
-            const SizedBox(height: 24),
-            const _MeurahMark(size: 34),
-            const SizedBox(height: 16),
-            const Text(
-              'Masuk ke Meurah',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'GoogleSans',
-                fontSize: 21,
-                fontWeight: FontWeight.w600,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _line,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const _MeurahMark(size: 34),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Masuk ke Meurah',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'GoogleSans',
+                      fontSize: 21,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Riwayat percakapan tersimpan dan bisa dibuka lagi dari perangkat lain.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _inkSoft,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: _danger, fontSize: 12.5),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: busy ? null : signIn,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      child: busy
+                          ? const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text('Menghubungkan…'),
+                              ],
+                            )
+                          : const Text('Masuk dengan Google'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.pop(sheetContext, false),
+                    child: const Text('Nanti'),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Riwayat percakapan tersimpan dan bisa dibuka lagi dari perangkat lain.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: _inkSoft, fontSize: 13.5, height: 1.5),
-            ),
-            const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(sheetContext, true),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                child: const Text('Masuk dengan Google'),
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextButton(
-              onPressed: () => Navigator.pop(sheetContext, false),
-              child: const Text('Nanti'),
-            ),
-          ],
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
-    if (signIn != true) return false;
-    final signedIn = await _signIn();
-    // Setelah berhasil, kembali ke layar utama dengan panel riwayat tertutup.
-    if (signedIn && mounted) _scaffold.currentState?.closeDrawer();
-    return signedIn;
+    if (signedIn != true || !mounted) return false;
+    _scaffold.currentState?.closeDrawer();
+    _resetConversation();
+    return true;
   }
 
   Future<void> _refreshHistory({bool silent = false}) async {
@@ -335,12 +389,11 @@ class _MeurahHomeState extends State<MeurahHome> {
     }
   }
 
-  /// Masuk lewat Google. True bila berhasil; pemanggil yang mengatur tampilan.
-  Future<bool> _signIn() async {
+  /// Masuk lewat Google. Null bila berhasil, selain itu pesan kesalahannya.
+  Future<String?> _signIn() async {
     final config = _authConfig;
     if (config?.enabled != true) {
-      _showMessage('Login Google belum diaktifkan pada layanan ini.');
-      return false;
+      return 'Login Google belum diaktifkan pada layanan ini.';
     }
     try {
       if (!_googleInitialized) {
@@ -361,116 +414,171 @@ class _MeurahHomeState extends State<MeurahHome> {
         throw const MeurahApiException('Google tidak mengirim token masuk.');
       }
       final user = await _api.loginWithGoogle(credential);
-      if (!mounted) return false;
+      if (!mounted) return null;
       setState(() {
         _user = user;
         _connectionIssue = null;
       });
-      // Percakapan yang sedang terbuka ikut tersimpan ke akun baru.
-      if (_messages.isNotEmpty) unawaited(_saveCurrentConversation(silent: true));
       unawaited(_refreshHistory(silent: true));
       _showMessage('Masuk sebagai ${user.email}.');
-      return true;
+      return null;
     } catch (error) {
-      if (!error.toString().toLowerCase().contains('canceled')) {
-        _showMessage(error.toString());
-      }
-      return false;
+      final message = error.toString();
+      if (message.toLowerCase().contains('canceled')) return '';
+      return message;
     }
   }
 
-  /// Konfirmasi keluar, lalu kembali ke tampilan tanpa akun.
+  /// Konfirmasi keluar. Lembar tetap terbuka sampai proses selesai; setelah
+  /// berhasil, tampilan direset ke layar utama tanpa percakapan lama.
   Future<void> _signOut() async {
     final user = _user;
     if (user == null) return;
-    final confirmed = await showModalBottomSheet<bool>(
+    final signedOut = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.white,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          12,
-          24,
-          24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: _line,
-                borderRadius: BorderRadius.circular(2),
+      builder: (sheetContext) {
+        var busy = false;
+        String? error;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> signOut() async {
+              setSheetState(() {
+                busy = true;
+                error = null;
+              });
+              try {
+                await _api.logout();
+                await GoogleSignIn.instance.signOut();
+                if (!mounted || !sheetContext.mounted) return;
+                Navigator.pop(sheetContext, true);
+              } catch (exception) {
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  busy = false;
+                  error = exception.toString();
+                });
+              }
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                24,
+                12,
+                24,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
-            ),
-            const SizedBox(height: 22),
-            _Avatar(name: user.name ?? user.email, picture: user.picture),
-            const SizedBox(height: 12),
-            Text(
-              user.name ?? user.email,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            if (user.name != null)
-              Text(
-                user.email,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _inkFaint, fontSize: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _line,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  _Avatar(name: user.name ?? user.email, picture: user.picture),
+                  const SizedBox(height: 12),
+                  Text(
+                    user.name ?? user.email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (user.name != null)
+                    Text(
+                      user.email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _inkFaint, fontSize: 12),
+                    ),
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: _danger, fontSize: 12.5),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: busy ? null : signOut,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _dangerWash,
+                        foregroundColor: _danger,
+                        disabledBackgroundColor: _surfaceTwo,
+                        disabledForegroundColor: _inkFaint,
+                        minimumSize: const Size.fromHeight(48),
+                        elevation: 0,
+                      ),
+                      child: busy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _danger,
+                              ),
+                            )
+                          : const Text('Keluar dari akun'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.pop(sheetContext, false),
+                    child: const Text('Batal'),
+                  ),
+                ],
               ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(sheetContext, true),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _dangerWash,
-                  foregroundColor: _danger,
-                  minimumSize: const Size.fromHeight(48),
-                  elevation: 0,
-                ),
-                child: const Text('Keluar dari akun'),
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextButton(
-              onPressed: () => Navigator.pop(sheetContext, false),
-              child: const Text('Batal'),
-            ),
-          ],
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
-    if (confirmed != true) return;
-    try {
-      await _api.logout();
-      await GoogleSignIn.instance.signOut();
-      if (!mounted) return;
-      setState(() {
-        _user = null;
-        _conversations = [];
-        _saveIssue = null;
-      });
-      // Kembali ke layar utama; percakapan tamu sebelumnya tidak dibuka lagi.
-      _scaffold.currentState?.closeDrawer();
-      _showMessage('Anda sudah keluar.');
-    } catch (error) {
-      _showMessage(error.toString());
-    }
+    if (signedOut != true || !mounted) return;
+    setState(() {
+      _user = null;
+      _conversations = [];
+      _saveIssue = null;
+    });
+    _scaffold.currentState?.closeDrawer();
+    _resetConversation();
+    _showMessage('Anda sudah keluar.');
   }
 
   void _newConversation() {
     if (_sending) return;
+    _resetConversation();
+  }
+
+  /// Kosongkan percakapan aktif dan kembali ke layar muka. Dipakai tombol
+  /// percakapan baru dan setelah masuk/keluar supaya percakapan lama tidak
+  /// bisa dilanjutkan sebagai tamu.
+  void _resetConversation() {
+    final abort = _abort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+    _abort = null;
     setState(() {
       _messages.clear();
       _conversationId = null;
       _conversationTitle = '';
       _saveIssue = null;
+      _sending = false;
+      _input.clear();
+      _inputFocus.unfocus();
     });
   }
 
@@ -975,9 +1083,9 @@ class _MeurahHomeState extends State<MeurahHome> {
               // AnimatedContainer sehingga tidak melompat.
               padding: EdgeInsets.fromLTRB(
                 14,
-                _inputFocus.hasFocus ? 14 : 8,
+                _inputFocus.hasFocus ? 20 : 8,
                 6,
-                _inputFocus.hasFocus ? 10 : 6,
+                _inputFocus.hasFocus ? 14 : 6,
               ),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -1001,7 +1109,7 @@ class _MeurahHomeState extends State<MeurahHome> {
                       decoration: const InputDecoration(
                         hintText: 'Tanya soal akademik…',
                         counterText: '',
-                        contentPadding: EdgeInsets.symmetric(vertical: 11),
+                        contentPadding: EdgeInsets.symmetric(vertical: 13),
                       ),
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) {
