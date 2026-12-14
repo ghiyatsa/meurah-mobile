@@ -1,7 +1,7 @@
 name: meurah_mobile
 description: "Aplikasi mobile Meurah untuk informasi akademik Universitas Malikussaleh."
 publish_to: 'none'
-version: 1.2.8+12
+version: 1.2.9+13
 
 environment:
   sdk: ^3.13.4

@@ -47,7 +47,7 @@ String _greetingForToday() {
 }
 
 /// Versi aplikasi yang sedang berjalan; dipakai membandingkan rilis server.
-const kCurrentAppVersion = '1.2.8';
+const kCurrentAppVersion = '1.2.9';
 
 class MeurahApp extends StatelessWidget {
   const MeurahApp({super.key});
