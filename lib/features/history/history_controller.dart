@@ -48,20 +48,19 @@ class HistoryController extends ChangeNotifier {
 
   Future<void> open(ConversationSummary summary) async {
     if (loading) return;
-    try {
-      await _chat.open(summary);
-    } catch (error) {
-      onError?.call(error.toString());
-    }
+    await _chat.open(summary);
   }
 
-  Future<void> delete(ConversationSummary summary) async {
+  /// Benar bila percakapan terhapus di server dan dari daftar lokal.
+  Future<bool> delete(ConversationSummary summary) async {
     try {
       await _chat.delete(summary);
       conversations.removeWhere((item) => item.id == summary.id);
       notifyListeners();
+      return true;
     } catch (error) {
       onError?.call(error.toString());
+      return false;
     }
   }
 

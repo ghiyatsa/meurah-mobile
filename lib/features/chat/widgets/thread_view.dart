@@ -13,6 +13,7 @@ class ThreadView extends StatelessWidget {
     required this.chat,
     required this.scroll,
     required this.onAsk,
+    required this.onRetry,
     required this.onRate,
     required this.onNotice,
   });
@@ -20,6 +21,7 @@ class ThreadView extends StatelessWidget {
   final ChatController chat;
   final ScrollController scroll;
   final ValueChanged<String> onAsk;
+  final ValueChanged<String> onRetry;
   final void Function(ChatMessage message, String rating) onRate;
   final ValueChanged<String> onNotice;
 
@@ -64,7 +66,7 @@ class ThreadView extends StatelessWidget {
                       child: MessageView(
                         message: message,
                         question: question,
-                        onRetry: () => onAsk(question),
+                        onRetry: () => onRetry(question),
                         onRate: (rating) => onRate(message, rating),
                         onNotice: onNotice,
                       ),

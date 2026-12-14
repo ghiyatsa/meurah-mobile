@@ -126,19 +126,20 @@ class _ChatPageState extends State<ChatPage>
     });
   }
 
-  void _send() {
-    final text = _input.text;
-    if (!_chat.canAsk(text)) return;
+  /// Satu pintu untuk kirim, contoh, dan coba lagi: kolom tanya dikosongkan
+  /// hanya bila pertanyaannya benar-benar diterima.
+  void _ask(String question, {bool retry = false}) {
+    if (!_chat.canAsk(question)) return;
     _input.clear();
     setState(() {});
-    unawaited(_chat.ask(text));
+    unawaited(_chat.ask(question, retry: retry));
   }
 
   Future<void> _deleteConversation(ConversationSummary summary) async {
     if (!await confirmDeleteConversation(context, summary)) return;
-    await _history.delete(summary);
-    showMessage('Percakapan dihapus.');
+    if (await _history.delete(summary)) showMessage('Percakapan dihapus.');
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -186,12 +187,13 @@ class _ChatPageState extends State<ChatPage>
                 scroll: _scroll,
                 input: _input,
                 focusNode: _inputFocus,
-                onAsk: (question) => unawaited(_chat.ask(question)),
+                onAsk: _ask,
+                onRetry: (question) => _ask(question, retry: true),
                 onRate: (message, rating) =>
                     unawaited(_chat.rate(message, rating)),
                 onNotice: showMessage,
                 onInputChanged: (_) => setState(() {}),
-                onSend: _send,
+                onSend: () => _ask(_input.text),
               ),
             ),
           ),

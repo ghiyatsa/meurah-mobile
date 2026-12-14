@@ -14,6 +14,7 @@ class ChatBody extends StatelessWidget {
     required this.input,
     required this.focusNode,
     required this.onAsk,
+    required this.onRetry,
     required this.onRate,
     required this.onNotice,
     required this.onInputChanged,
@@ -25,6 +26,7 @@ class ChatBody extends StatelessWidget {
   final TextEditingController input;
   final FocusNode focusNode;
   final ValueChanged<String> onAsk;
+  final ValueChanged<String> onRetry;
   final void Function(ChatMessage message, String rating) onRate;
   final ValueChanged<String> onNotice;
   final ValueChanged<String> onInputChanged;
@@ -39,6 +41,7 @@ class ChatBody extends StatelessWidget {
             chat: chat,
             scroll: scroll,
             onAsk: onAsk,
+            onRetry: onRetry,
             onRate: onRate,
             onNotice: onNotice,
           ),
