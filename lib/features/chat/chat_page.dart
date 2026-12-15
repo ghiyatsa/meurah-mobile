@@ -63,6 +63,12 @@ class _ChatPageState extends State<ChatPage>
   static const _stickThreshold = 240.0;
 
   bool _stickToBottom = true;
+
+  /// Animasi gulir programatik sedang berjalan; selama itu _onScroll tidak
+  /// boleh membalik _stickToBottom hanya karena animasi tertinggal dari
+  /// konten yang tumbuh saat streaming.
+  bool _autoScrolling = false;
+  int _scrollAnimToken = 0;
   bool _showJumpToBottom = false;
 
   @override
@@ -89,7 +95,10 @@ class _ChatPageState extends State<ChatPage>
     _chat.signedIn = () => signedIn;
     _chat.onMessagesChanged = _scrollToEnd;
     _chat.onError = showMessage;
-    _chat.onAnswerFinished = () => _history.refresh(silent: true);
+    _chat.onAnswerFinished = () async {
+      unawaited(_history.refresh(silent: true));
+      _keepPinnedToBottom();
+    };
     _history.signedIn = () => signedIn;
     _history.onError = showMessage;
     bindUpdatePrompt();
@@ -210,7 +219,7 @@ class _ChatPageState extends State<ChatPage>
     final away =
         pos.maxScrollExtent > 16 &&
         pos.maxScrollExtent - pos.pixels > _stickThreshold;
-    _stickToBottom = !away;
+    if (!_autoScrolling) _stickToBottom = !away;
     if (away != _showJumpToBottom && mounted) {
       setState(() => _showJumpToBottom = away);
     }
@@ -234,11 +243,17 @@ class _ChatPageState extends State<ChatPage>
         _onScroll();
         return;
       }
-      _scroll.animateTo(
-        target,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      _autoScrolling = true;
+      final token = ++_scrollAnimToken;
+      _scroll
+          .animateTo(
+            target,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          )
+          .whenComplete(() {
+            if (token == _scrollAnimToken) _autoScrolling = false;
+          });
     });
   }
 

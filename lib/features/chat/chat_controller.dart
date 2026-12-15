@@ -184,6 +184,9 @@ class ChatController extends ChangeNotifier {
         ..searching = false;
       sending = false;
       _notify();
+      // Selesai: tombol feedback & catatan baru muncul sehingga konten
+      // tumbuh — halaman perlu scroll lagi ke dasar (bukan hanya _notify).
+      onMessagesChanged?.call();
     }
     // Simpan juga saat gagal atau dihentikan: backend sudah mencatat
     // pertanyaan sejak awal, dan jawaban parsial tetap berguna di riwayat.
