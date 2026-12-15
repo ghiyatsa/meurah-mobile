@@ -14,7 +14,7 @@ class MeurahMark extends StatelessWidget {
     child: ExcludeSemantics(
       child: CustomPaint(
         size: Size.square(size),
-        painter: MeurahMarkPainter(AppColors.accent),
+        painter: MeurahMarkPainter(context.appColors.accent),
       ),
     ),
   );

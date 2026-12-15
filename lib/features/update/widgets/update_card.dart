@@ -13,11 +13,15 @@ class UpdateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final required = info.required;
-    final color = required ? AppColors.danger : AppColors.accent;
+    final color = required
+        ? context.appColors.danger
+        : context.appColors.accent;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       child: Material(
-        color: required ? AppColors.dangerWash : const Color(0xFFEFF6FF),
+        color: required
+            ? context.appColors.dangerWash
+            : context.appColors.accentWash,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
@@ -37,7 +41,9 @@ class UpdateCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        required ? 'Pembaruan diperlukan' : 'Pembaruan tersedia',
+                        required
+                            ? 'Pembaruan diperlukan'
+                            : 'Pembaruan tersedia',
                         style: TextStyle(
                           color: color,
                           fontSize: 12.5,
@@ -47,8 +53,8 @@ class UpdateCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         info.message,
-                        style: const TextStyle(
-                          color: AppColors.inkSoft,
+                        style: TextStyle(
+                          color: context.appColors.inkSoft,
                           fontSize: 11,
                           height: 1.4,
                         ),
@@ -57,10 +63,10 @@ class UpdateCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(
+                Icon(
                   LucideIcons.chevronRight,
                   size: 16,
-                  color: AppColors.inkFaint,
+                  color: context.appColors.inkFaint,
                 ),
               ],
             ),
@@ -70,4 +76,3 @@ class UpdateCard extends StatelessWidget {
     );
   }
 }
-

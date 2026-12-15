@@ -43,6 +43,9 @@ class ChatController extends ChangeNotifier {
   }
 
   Completer<void>? _abort;
+
+  /// Naik setiap reset/open baru; hasil jaringan yang token-nya basi dibuang.
+  int _openToken = 0;
   bool _disposed = false;
 
   @override
@@ -57,6 +60,8 @@ class ChatController extends ChangeNotifier {
 
   /// Kosongkan percakapan aktif dan batalkan stream yang berjalan.
   void reset() {
+    _openToken++;
+    opening = false;
     final abort = _abort;
     if (abort != null && !abort.isCompleted) abort.complete();
     _abort = null;
@@ -138,8 +143,16 @@ class ChatController extends ChangeNotifier {
         onOpen: () async {
           if (!_disposed && signedIn()) await onAnswerFinished?.call();
         },
+        onMeta: (meta) {
+          answer.searching = false;
+          final messageId = meta['message_id'];
+          if (messageId is String) answer.messageId = messageId;
+          _notify();
+        },
         onDelta: (text) {
-          answer.content += text;
+          answer
+            ..searching = false
+            ..content = answer.content + text;
           _notify();
           onMessagesChanged?.call();
         },
@@ -166,7 +179,9 @@ class ChatController extends ChangeNotifier {
       }
     } finally {
       if (identical(_abort, abort)) _abort = null;
-      answer.streaming = false;
+      answer
+        ..streaming = false
+        ..searching = false;
       sending = false;
       _notify();
     }
@@ -210,6 +225,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> open(ConversationSummary summary) async {
     if (sending) return;
+    final token = ++_openToken;
     // Judul langsung berganti saat baris riwayat ditekan, bukan menunggu
     // isi percakapan selesai diambil dari server.
     final previousTitle = conversationTitle;
@@ -219,6 +235,8 @@ class ChatController extends ChangeNotifier {
     _notify();
     try {
       final conversation = await _api.getConversation(summary.id);
+      // "Percakapan baru" ditekan selama permintaan ini: hasilnya basi.
+      if (token != _openToken) return;
       conversationId = conversation.id;
       conversationTitle = conversation.title;
       messages
@@ -226,27 +244,26 @@ class ChatController extends ChangeNotifier {
         ..addAll(conversation.messages);
       onMessagesChanged?.call();
     } catch (error) {
+      if (token != _openToken) return;
       conversationTitle = previousTitle;
       conversationId = previousId;
       onError?.call(error.toString());
     } finally {
-      opening = false;
-      _notify();
+      if (token == _openToken) {
+        opening = false;
+        _notify();
+      }
     }
   }
 
   Future<void> delete(ConversationSummary summary) async {
-    try {
-      await _api.deleteConversation(summary.id);
-      if (conversationId == summary.id) {
-        messages.clear();
-        conversationId = null;
-        conversationTitle = '';
-      }
-      _notify();
-    } catch (error) {
-      onError?.call(error.toString());
+    await _api.deleteConversation(summary.id);
+    if (conversationId == summary.id) {
+      messages.clear();
+      conversationId = null;
+      conversationTitle = '';
     }
+    _notify();
   }
 
   Future<void> rate(ChatMessage message, String rating) async {

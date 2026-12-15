@@ -3,12 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
-const _accent = Color(0xFF2563EB);
-const _ink = Color(0xFF111827);
-const _inkSoft = Color(0xFF4B5563);
-const _line = Color(0xFFE5E7EB);
-const _surfaceTwo = Color(0xFFF4F4F5);
-const _surfaceSoft = Color(0xFFF9FAFB);
+import 'app/app_theme.dart';
 
 class ChatMarkdown extends StatelessWidget {
   const ChatMarkdown({
@@ -47,60 +42,60 @@ class ChatMarkdown extends StatelessWidget {
         );
       },
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-        a: const TextStyle(
-          color: _accent,
+        a: TextStyle(
+          color: context.appColors.accentInk,
           decoration: TextDecoration.underline,
         ),
-        p: const TextStyle(
-          color: _ink,
+        p: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 15,
           height: 1.65,
         ),
-        h1: const TextStyle(
-          color: _ink,
+        h1: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 23,
           fontWeight: FontWeight.w600,
         ),
-        h2: const TextStyle(
-          color: _ink,
+        h2: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 20,
           fontWeight: FontWeight.w600,
         ),
-        h3: const TextStyle(
-          color: _ink,
+        h3: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        h4: const TextStyle(
-          color: _ink,
+        h4: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 17,
           fontWeight: FontWeight.w600,
         ),
-        h5: const TextStyle(
-          color: _ink,
+        h5: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
-        h6: const TextStyle(
-          color: _ink,
+        h6: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
-        code: const TextStyle(
-          color: _ink,
-          backgroundColor: _surfaceTwo,
+        code: TextStyle(
+          color: context.appColors.ink,
+          backgroundColor: context.appColors.surfaceTwo,
           fontFamily: 'monospace',
           fontSize: 13,
         ),
-        blockquote: const TextStyle(
-          color: _inkSoft,
+        blockquote: TextStyle(
+          color: context.appColors.inkSoft,
           fontFamily: 'GoogleSans',
           height: 1.55,
         ),
@@ -109,40 +104,42 @@ class ChatMarkdown extends StatelessWidget {
           vertical: 10,
         ),
         blockquoteDecoration: BoxDecoration(
-          color: _surfaceSoft,
-          border: Border.all(color: _line),
+          color: context.appColors.surfaceSoft,
+          border: Border.all(color: context.appColors.line),
           borderRadius: BorderRadius.circular(10),
         ),
         codeblockPadding: const EdgeInsets.all(12),
         codeblockDecoration: BoxDecoration(
-          color: _surfaceTwo,
-          border: Border.all(color: _line),
+          color: context.appColors.surfaceTwo,
+          border: Border.all(color: context.appColors.line),
           borderRadius: BorderRadius.circular(10),
         ),
         listIndent: 20,
-        listBullet: const TextStyle(
-          color: _inkSoft,
+        listBullet: TextStyle(
+          color: context.appColors.inkSoft,
           fontFamily: 'GoogleSans',
           fontSize: 15,
         ),
         listBulletPadding: const EdgeInsets.only(right: 4),
-        checkbox: const TextStyle(color: _accent, fontSize: 17),
-        tableHead: const TextStyle(
-          color: _ink,
+        checkbox: TextStyle(color: context.appColors.accent, fontSize: 17),
+        tableHead: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
-        tableBody: const TextStyle(
-          color: _ink,
+        tableBody: TextStyle(
+          color: context.appColors.ink,
           fontFamily: 'GoogleSans',
           fontSize: 14,
           height: 1.45,
         ),
         tableHeadAlign: TextAlign.left,
-        tableColumnWidth: const FixedColumnWidth(180),
+        // Lebar kolom mengikuti ruang yang ada: tabel lebar tidak melewati
+        // tepi layar ponsel (FixedColumnWidth bisa meluap di 3+ kolom).
+        tableColumnWidth: const FlexColumnWidth(),
         tablePadding: const EdgeInsets.symmetric(vertical: 6),
-        tableBorder: TableBorder.all(color: _line, width: 0.7),
+        tableBorder: TableBorder.all(color: context.appColors.line, width: 0.7),
         tableHeadCellsPadding: const EdgeInsets.symmetric(
           horizontal: 10,
           vertical: 9,
@@ -151,11 +148,17 @@ class ChatMarkdown extends StatelessWidget {
           horizontal: 10,
           vertical: 8,
         ),
-        tableHeadCellsDecoration: const BoxDecoration(color: _surfaceTwo),
-        tableCellsDecoration: const BoxDecoration(color: _surfaceSoft),
+        tableHeadCellsDecoration: BoxDecoration(
+          color: context.appColors.surfaceTwo,
+        ),
+        tableCellsDecoration: BoxDecoration(
+          color: context.appColors.surfaceSoft,
+        ),
         tableVerticalAlignment: TableCellVerticalAlignment.top,
-        horizontalRuleDecoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: _line, width: 1)),
+        horizontalRuleDecoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: context.appColors.line, width: 1),
+          ),
         ),
       ),
       onTapLink: (text, href, title) async {

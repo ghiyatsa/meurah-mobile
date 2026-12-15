@@ -22,52 +22,58 @@ class HistoryHeader extends StatelessWidget {
       children: [
         SizedBox(
           height: 56,
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Tutup riwayat',
-                onPressed: () => Navigator.pop(context),
-                color: AppColors.inkSoft,
-                icon: const Icon(LucideIcons.panelLeftClose, size: 20),
-              ),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () {
-                    Navigator.pop(context);
-                    onNewConversation();
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        MeurahMark(size: 22),
-                        SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Meurah',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'GoogleSans',
-                              fontSize: 20,
-                              color: AppColors.ink,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Tutup riwayat',
+                  onPressed: () => Navigator.pop(context),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(44),
+                    foregroundColor: context.appColors.inkSoft,
+                  ),
+                  icon: const Icon(LucideIcons.panelLeftClose, size: 20),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      Navigator.pop(context);
+                      onNewConversation();
+                    },
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          MeurahMark(size: 22),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Meurah',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'GoogleSans',
+                                fontSize: 18,
+                                color: context.appColors.ink,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-            ],
+              ],
+            ),
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
           child: Material(
-            color: AppColors.surfaceTwo,
+            color: context.appColors.surfaceTwo,
             borderRadius: BorderRadius.circular(8),
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
@@ -77,7 +83,7 @@ class HistoryHeader extends StatelessWidget {
                       Navigator.pop(context);
                       onNewConversation();
                     },
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 child: Row(
                   children: [
@@ -86,7 +92,7 @@ class HistoryHeader extends StatelessWidget {
                     Text(
                       'Percakapan baru',
                       style: TextStyle(
-                        color: AppColors.ink,
+                        color: context.appColors.ink,
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
@@ -106,9 +112,9 @@ class _ComposeBadge extends StatelessWidget {
   const _ComposeBadge();
 
   @override
-  Widget build(BuildContext context) => const Icon(
+  Widget build(BuildContext context) => Icon(
     LucideIcons.messageCirclePlus,
     size: 22,
-    color: AppColors.accent,
+    color: context.appColors.accent,
   );
 }

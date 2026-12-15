@@ -19,8 +19,19 @@ class HistoryController extends ChangeNotifier {
   List<ConversationSummary> conversations = [];
   bool loading = false;
 
+  /// Riwayat lengkap sudah pernah dimuat pada sesi ini. Selama masih hanya
+  /// [recentLimit] terbaru, panel menawarkan "Muat semua riwayat".
+  bool loadedFull = false;
+
   /// Akun pemilik cache; kosong berarti belum dipulihkan.
   String? _userKey;
+
+  /// Token akun & token permintaan untuk mencegah race condition antara
+  /// baca cache lokal, beberapa refresh bersamaan, dan keluar akun.
+  int _userToken = 0;
+  int _refreshToken = 0;
+  bool _loadedFromServer = false;
+  bool _fullRequested = false;
 
   /// Diisi halaman; hanya akun yang punya riwayat.
   bool Function() signedIn = () => false;
@@ -42,39 +53,76 @@ class HistoryController extends ChangeNotifier {
 
   /// Pasang akun aktif dan tampilkan cache-nya (tanpa jaringan).
   Future<void> attachUser(String email) async {
+    final userToken = ++_userToken;
+    _refreshToken++;
     _userKey = email;
+    _loadedFromServer = false;
+    _fullRequested = false;
+    loadedFull = false;
     final cached = await _api.readHistoryCache(email);
-    if (cached != null && !_disposed) {
+    if (_disposed || userToken != _userToken || _loadedFromServer) return;
+    if (cached != null) {
       conversations = cached;
+      // Cache berisi lebih dari lima percakapan berarti dulu pernah dimuat
+      // lengkap; tombol "muat semua" tidak perlu muncul lagi.
+      loadedFull = cached.length > recentLimit;
       _notify();
     }
   }
 
   /// Lepas akun aktif beserta daftarnya.
   void detachUser() {
+    _userToken++;
+    _refreshToken++;
     _userKey = null;
+    _loadedFromServer = false;
+    _fullRequested = false;
     clear();
   }
 
   /// Muat daftar; tanpa [full] hanya percakapan terbaru (cukup untuk dibuka).
   Future<void> refresh({bool silent = false, bool full = false}) async {
     if (!signedIn()) return;
+    final userToken = _userToken;
+    final refreshToken = ++_refreshToken;
+    if (full) _fullRequested = true;
+    final wantFull = full || loadedFull || _fullRequested;
+
     // Tanpa cache, kerangka riwayat tetap tampil walau penyegaran diam-diam.
     if (!silent || conversations.isEmpty) {
       loading = true;
       _notify();
     }
     try {
-      conversations = await _api.listConversations(
-        limit: full ? null : recentLimit,
+      // Setelah pengguna memuat semua riwayat, penyegaran berikutnya tetap
+      // memuat semuanya — jangan menyusut kembali ke lima terbaru.
+      final fresh = await _api.listConversations(
+        limit: wantFull ? null : recentLimit,
       );
+      if (_disposed ||
+          userToken != _userToken ||
+          refreshToken != _refreshToken) {
+        return;
+      }
+      conversations = fresh;
+      _loadedFromServer = true;
+      if (wantFull) loadedFull = true;
       final key = _userKey;
       if (key != null) await _api.writeHistoryCache(key, conversations);
     } catch (error) {
-      if (!silent) onError?.call(error.toString());
+      if (!_disposed &&
+          userToken == _userToken &&
+          refreshToken == _refreshToken &&
+          !silent) {
+        onError?.call(error.toString());
+      }
     } finally {
-      loading = false;
-      _notify();
+      if (!_disposed &&
+          userToken == _userToken &&
+          refreshToken == _refreshToken) {
+        loading = false;
+        _notify();
+      }
     }
   }
 
@@ -82,11 +130,11 @@ class HistoryController extends ChangeNotifier {
   void clear() {
     conversations = [];
     loading = false;
+    loadedFull = false;
     _notify();
   }
 
   Future<void> open(ConversationSummary summary) async {
-    if (loading) return;
     await _chat.open(summary);
   }
 
@@ -110,9 +158,11 @@ class HistoryController extends ChangeNotifier {
 String groupLabel(double timestamp) {
   final date = DateTime.fromMillisecondsSinceEpoch((timestamp * 1000).round());
   final today = DateTime.now();
-  final days = DateTime(today.year, today.month, today.day)
-      .difference(DateTime(date.year, date.month, date.day))
-      .inDays;
+  final days = DateTime(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime(date.year, date.month, date.day)).inDays;
   if (days <= 0) return 'Hari ini';
   if (days == 1) return 'Kemarin';
   if (days < 7) return '7 hari terakhir';

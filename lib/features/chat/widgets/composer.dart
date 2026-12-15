@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../app/app_motion.dart';
 import '../../../app/app_theme.dart';
 
 /// Kolom tanya dengan tombol kirim yang berpindah saat fokus.
@@ -12,7 +13,6 @@ class Composer extends StatelessWidget {
     required this.sending,
     required this.canSend,
     required this.saveIssue,
-    required this.onChanged,
     required this.onSend,
     required this.onStop,
   });
@@ -22,7 +22,6 @@ class Composer extends StatelessWidget {
   final bool sending;
   final bool canSend;
   final String? saveIssue;
-  final ValueChanged<String> onChanged;
   final VoidCallback onSend;
   final VoidCallback onStop;
 
@@ -30,7 +29,7 @@ class Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final focused = focusNode.hasFocus;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -41,24 +40,55 @@ class Composer extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
                   saveIssue!,
-                  style: const TextStyle(color: AppColors.danger, fontSize: 12),
+                  style: TextStyle(
+                    color: context.appColors.danger,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
+            duration: AppMotion.duration(context, AppMotion.small),
+            curve: AppMotion.enter,
             alignment: Alignment.bottomCenter,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
+              duration: AppMotion.duration(context, AppMotion.small),
+              curve: AppMotion.enter,
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.appColors.surface.withValues(alpha: 0.88),
                 border: Border.all(
-                  color: focused ? AppColors.accent : AppColors.line,
+                  color: focused
+                      ? Color.lerp(
+                          context.appColors.accent,
+                          context.appColors.surface,
+                          0.45,
+                        )!
+                      : context.appColors.line,
                 ),
-                borderRadius: BorderRadius.circular(focused ? 20 : 26),
+                borderRadius: BorderRadius.circular(focused ? 20 : 28),
+                boxShadow: focused
+                    ? [
+                        BoxShadow(
+                          color: context.appColors.accent.withValues(
+                            alpha: 0.12,
+                          ),
+                          blurRadius: 0,
+                          spreadRadius: 3,
+                        ),
+                        BoxShadow(
+                          color: context.appColors.ink.withValues(alpha: 0.04),
+                          blurRadius: 12,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : const [
+                        BoxShadow(
+                          color: Color(0x14101828),
+                          blurRadius: 16,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
               ),
               // Saat fokus, tombol kirim turun ke bawah kolom sehingga area
               // ketik langsung luas tanpa menunggu beberapa baris teks.
@@ -66,56 +96,75 @@ class Composer extends StatelessWidget {
                 alignment: Alignment.bottomRight,
                 children: [
                   AnimatedPadding(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
+                    duration: AppMotion.duration(context, AppMotion.small),
+                    curve: AppMotion.enter,
                     padding: EdgeInsets.only(
                       right: focused ? 0 : 50,
                       bottom: focused ? 52 : 0,
                     ),
-                    child: TextField(
-                      controller: input,
-                      focusNode: focusNode,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: 500,
-                      enabled: !sending,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        hintText: 'Tanya soal akademik…',
-                        counterText: '',
-                        contentPadding: EdgeInsets.symmetric(vertical: 11),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextField(
+                          controller: input,
+                          focusNode: focusNode,
+                          minLines: 1,
+                          maxLines: 5,
+                          maxLength: 500,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: sending
+                                ? 'Meurah sedang menjawab…'
+                                : 'Tanya soal akademik…',
+                            counterText: '',
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                            ),
+                          ),
+                          onSubmitted: (_) {
+                            if (canSend && !sending) onSend();
+                          },
+                        ),
                       ),
-                      onChanged: onChanged,
-                      onSubmitted: (_) {
-                        if (canSend && !sending) onSend();
-                      },
                     ),
                   ),
                   // Ukuran tombol kirim tetap; posisinya yang berpindah.
                   SizedBox.square(
                     dimension: 44,
                     child: IconButton.filled(
-                      tooltip: sending ? 'Hentikan jawaban' : 'Kirim pertanyaan',
+                      tooltip: sending
+                          ? 'Hentikan jawaban'
+                          : 'Kirim pertanyaan',
                       onPressed: sending
                           ? onStop
                           : canSend
                           ? onSend
                           : null,
                       style: IconButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: AppColors.surfaceTwo,
-                        disabledForegroundColor: AppColors.inkFaint,
+                        // Saat menjawab, tombol berhenti memakai tinta gelap:
+                        // satu warna tegas yang berbeda dari aksen kirim.
+                        backgroundColor: sending
+                            ? context.appColors.ink
+                            : context.appColors.accent,
+                        foregroundColor: context.appColors.onAccent,
+                        disabledBackgroundColor: context.appColors.surfaceTwo,
+                        disabledForegroundColor: context.appColors.inkFaint,
                         padding: EdgeInsets.zero,
                         minimumSize: const Size.square(44),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          // Konsentris dengan wadah: 28-6=22 (pil penuh) saat
+                          // diam, 20-6=14 saat fokus.
+                          borderRadius: BorderRadius.circular(
+                            focused ? 14 : 22,
+                          ),
                         ),
                       ),
                       icon: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 180),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
+                        duration: AppMotion.duration(context, AppMotion.micro),
+                        switchInCurve: AppMotion.enter,
+                        switchOutCurve: AppMotion.exit,
                         transitionBuilder: (child, animation) =>
                             ScaleTransition(scale: animation, child: child),
                         child: Icon(

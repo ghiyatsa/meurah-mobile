@@ -20,6 +20,7 @@ class ChatDrawer extends StatelessWidget {
     required this.onDelete,
     required this.onLogin,
     required this.onSignOut,
+    required this.onSettings,
     required this.onUpdateTap,
   });
 
@@ -32,6 +33,7 @@ class ChatDrawer extends StatelessWidget {
   final ValueChanged<ConversationSummary> onDelete;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
+  final VoidCallback onSettings;
   final ValueChanged<String> onUpdateTap;
 
   @override
@@ -47,12 +49,14 @@ class ChatDrawer extends StatelessWidget {
         user: auth.user,
         googleAvailable: auth.googleAvailable,
         updateInfo: update.info,
+        hasMore: signedIn && !history.loadedFull && !history.loading,
         onNewConversation: onNewConversation,
         onOpen: history.open,
         onDelete: onDelete,
         onRefresh: history.refresh,
         onLogin: onLogin,
         onSignOut: onSignOut,
+        onSettings: onSettings,
         onUpdateTap: onUpdateTap,
       ),
     );

@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../widgets/floating_app_bar.dart';
 import '../../../widgets/meurah_mark.dart';
 
-/// Bilah atas: tombol riwayat, judul percakapan, dan aksi cepat.
+/// Bilah atas mengambang: tombol riwayat, judul percakapan, dan aksi cepat.
 class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ChatAppBar({
     super.key,
@@ -16,6 +17,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onOpenDrawer,
     required this.onReconnect,
     required this.onNewConversation,
+    this.pillKey,
   });
 
   final String title;
@@ -26,33 +28,49 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onReconnect;
   final VoidCallback onNewConversation;
 
+  /// Kunci pil header untuk diukur posisinya oleh halaman utama.
+  final Key? pillKey;
+
   /// Judul percakapan sedang diambil; tampilkan kerangka, bukan "Meurah".
   final bool titleLoading;
 
+  static const double barHeight = FloatingAppBar.barHeight;
+  static const double topMargin = FloatingAppBar.topMargin;
+
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(barHeight + topMargin);
 
   @override
   Widget build(BuildContext context) {
-    return AppBar(
-      leadingWidth: 48,
-      titleSpacing: 2,
+    return FloatingAppBar(
+      pillKey: pillKey,
       leading: IconButton(
         tooltip: 'Buka riwayat',
         onPressed: onOpenDrawer,
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(44),
+          foregroundColor: context.appColors.ink,
+        ),
         icon: const Icon(LucideIcons.panelLeftOpen, size: 20),
       ),
       title: titleLoading && title.isEmpty
-          ? const _TitleSkeleton()
+          ? const Align(
+              alignment: Alignment.centerLeft,
+              child: _TitleSkeleton(),
+            )
           : title.isEmpty
-          ? const Row(
+          ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 MeurahMark(size: 22),
                 SizedBox(width: 8),
                 Text(
                   'Meurah',
-                  style: TextStyle(fontFamily: 'GoogleSans', fontSize: 18),
+                  style: TextStyle(
+                    fontFamily: 'GoogleSans',
+                    fontSize: 18,
+                    color: context.appColors.ink,
+                  ),
                 ),
               ],
             )
@@ -60,25 +78,39 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'GoogleSans', fontSize: 18),
+              style: TextStyle(
+                fontFamily: 'GoogleSans',
+                fontSize: 17.5,
+                color: context.appColors.ink,
+              ),
             ),
-      actions: [
-        if (connectionIssue)
-          Tooltip(
-            message: 'Layanan belum tersambung',
-            child: IconButton(
-              onPressed: onReconnect,
-              icon: const Icon(LucideIcons.cloudOff, size: 20),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (connectionIssue)
+            Tooltip(
+              message: 'Layanan belum tersambung',
+              child: IconButton(
+                onPressed: onReconnect,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(44),
+                  foregroundColor: context.appColors.ink,
+                ),
+                icon: const Icon(LucideIcons.cloudOff, size: 20),
+              ),
             ),
-          ),
-        if (showNewConversation)
-          IconButton(
-            tooltip: 'Percakapan baru',
-            onPressed: sending ? null : onNewConversation,
-            icon: const Icon(LucideIcons.messageCirclePlus, size: 20),
-          ),
-        const SizedBox(width: 8),
-      ],
+          if (showNewConversation)
+            IconButton(
+              tooltip: 'Percakapan baru',
+              onPressed: sending ? null : onNewConversation,
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(44),
+                foregroundColor: context.appColors.ink,
+              ),
+              icon: const Icon(LucideIcons.messageCirclePlus, size: 20),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -94,7 +126,7 @@ class _TitleSkeleton extends StatelessWidget {
       width: 132,
       height: 14,
       decoration: BoxDecoration(
-        color: AppColors.line,
+        color: context.appColors.line,
         borderRadius: BorderRadius.circular(4),
       ),
     ),

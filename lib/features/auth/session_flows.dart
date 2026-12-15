@@ -71,7 +71,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
     await showUpdatePrompt(
       context,
       info,
-      onConfirm: (url) async {
+      onFallbackBrowser: (url) async {
         final issue = await openUpdateLink(url);
         if (issue != null) showMessage(issue);
       },
@@ -92,7 +92,8 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
     scaffold.currentState?.closeDrawer();
     resetConversation();
     showMessage('Masuk sebagai ${auth.user?.email}.');
-    unawaited(history.attachUser(auth.user!.email));
+    await history.attachUser(auth.user!.email);
+    if (!mounted) return true;
     unawaited(history.refresh(silent: true));
     return true;
   }
@@ -113,6 +114,20 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
   }
 
   void handleUpdateTap(String url) {
+    final info = update.info;
+    if (info != null) {
+      unawaited(
+        showUpdatePrompt(
+          context,
+          info,
+          onFallbackBrowser: (fallbackUrl) async {
+            final issue = await openUpdateLink(fallbackUrl);
+            if (issue != null) showMessage(issue);
+          },
+        ),
+      );
+      return;
+    }
     unawaited(() async {
       final issue = await openUpdateLink(url);
       if (issue != null) showMessage(issue);

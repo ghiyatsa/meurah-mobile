@@ -18,11 +18,11 @@ class Avatar extends StatelessWidget {
         .map((part) => part[0].toUpperCase())
         .join();
     final fallback = Container(
-      color: AppColors.surfaceTwo,
+      color: context.appColors.surfaceTwo,
       alignment: Alignment.center,
       child: Text(
         initials.isEmpty ? '?' : initials,
-        style: const TextStyle(color: AppColors.inkSoft, fontSize: 13),
+        style: TextStyle(color: context.appColors.inkSoft, fontSize: 13),
       ),
     );
     return ClipOval(

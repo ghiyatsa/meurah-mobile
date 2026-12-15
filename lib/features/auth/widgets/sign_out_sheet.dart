@@ -14,7 +14,7 @@ Future<bool> showSignOutSheet(
   if (!context.mounted) return false;
   final signedOut = await showModalBottomSheet<bool>(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: context.appColors.surface,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -56,7 +56,7 @@ Future<bool> showSignOutSheet(
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.line,
+                    color: context.appColors.line,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -77,15 +77,18 @@ Future<bool> showSignOutSheet(
                     user.email,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.inkFaint, fontSize: 12),
+                    style: TextStyle(
+                      color: context.appColors.inkFaint,
+                      fontSize: 12,
+                    ),
                   ),
                 if (error != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     error!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.danger,
+                    style: TextStyle(
+                      color: context.appColors.danger,
                       fontSize: 12.5,
                     ),
                   ),
@@ -96,19 +99,19 @@ Future<bool> showSignOutSheet(
                   child: FilledButton(
                     onPressed: busy ? null : submit,
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.dangerWash,
-                      foregroundColor: AppColors.danger,
-                      disabledBackgroundColor: AppColors.surfaceTwo,
-                      disabledForegroundColor: AppColors.inkFaint,
+                      backgroundColor: context.appColors.dangerWash,
+                      foregroundColor: context.appColors.danger,
+                      disabledBackgroundColor: context.appColors.surfaceTwo,
+                      disabledForegroundColor: context.appColors.inkFaint,
                       minimumSize: const Size.fromHeight(48),
                       elevation: 0,
                     ),
                     child: busy
-                        ? const SizedBox.square(
+                        ? SizedBox.square(
                             dimension: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.danger,
+                              color: context.appColors.danger,
                             ),
                           )
                         : const Text('Keluar dari akun'),
@@ -116,7 +119,9 @@ Future<bool> showSignOutSheet(
                 ),
                 const SizedBox(height: 6),
                 TextButton(
-                  onPressed: busy ? null : () => Navigator.pop(sheetContext, false),
+                  onPressed: busy
+                      ? null
+                      : () => Navigator.pop(sheetContext, false),
                   child: const Text('Batal'),
                 ),
               ],

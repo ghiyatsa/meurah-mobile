@@ -28,4 +28,21 @@ void main() {
     expect(find.byType(Table), findsWidgets);
     expect(find.textContaining('|1|2', findRichText: true), findsNothing);
   });
+
+  testWidgets('tabel lebar tidak meluap di layar ponsel sempit', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _host(
+        '| Nama dokumen | Halaman | Tahun | Keterangan |\n'
+        '|---|---|---|---|\n'
+        '| Buku Panduan Akademik Universitas Malikussaleh | 23 | 2025 | Berlaku |',
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Table), findsWidgets);
+  });
 }

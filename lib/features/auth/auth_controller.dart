@@ -34,11 +34,10 @@ class AuthController extends ChangeNotifier {
     }
     try {
       if (!_googleInitialized) {
-        final initialize = GoogleSignIn.instance.initialize(
+        await GoogleSignIn.instance.initialize(
           serverClientId: current!.googleClientId,
         );
         _googleInitialized = true;
-        await initialize;
       }
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw const MeurahApiException(
@@ -54,17 +53,27 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return null;
     } catch (error) {
+      if (error is GoogleSignInException) {
+        if (error.code == GoogleSignInExceptionCode.canceled) return '';
+        return error.description ??
+            'Masuk dengan Google gagal (${error.code.name}).';
+      }
       final message = error.toString();
       if (message.toLowerCase().contains('canceled')) return '';
       return message;
     }
   }
 
-  /// Keluar dari akun di server dan Google. Melempar bila gagal.
+  /// Keluar dari akun di server dan Google.
   Future<void> signOut() async {
-    await _api.logout();
-    await GoogleSignIn.instance.signOut();
-    user = null;
-    notifyListeners();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } on Object {
+      // Google Sign-Out gagal: tetap hapus session lokal
+    } finally {
+      await _api.logout();
+      user = null;
+      notifyListeners();
+    }
   }
 }

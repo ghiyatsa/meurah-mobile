@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../app/app_info.dart';
 import '../../meurah_api.dart';
+import 'in_app_updater.dart';
 
 /// Pemeriksaan versi aplikasi terhadap rilis server.
 class UpdateController extends ChangeNotifier {
@@ -19,7 +20,11 @@ class UpdateController extends ChangeNotifier {
     if (checking) return;
     checking = true;
     try {
-      final result = await _api.fetchAppUpdateInfo(kCurrentAppVersion);
+      final abi = await InAppUpdater.getPrimaryAbi();
+      final result = await _api.fetchAppUpdateInfo(
+        kCurrentAppVersion,
+        abi: abi,
+      );
       info = result;
       notifyListeners();
       if (result != null) await onAvailable?.call(result);

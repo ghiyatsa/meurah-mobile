@@ -61,12 +61,26 @@ class MeurahApi {
     };
   }
 
+  /// Ambil cookie bernama [name] dari header Set-Cookie.
+  ///
+  /// `package:http` menggabung beberapa Set-Cookie dengan koma, padahal
+  /// atribut `Expires` juga mengandung koma; jadi yang memisahkan hanya koma
+  /// yang diikuti pasangan nama=nilai.
+  @visibleForTesting
+  static String? cookieNamed(String? header, String name) {
+    if (header == null) return null;
+    for (final part in header.split(RegExp(r',\s*(?=[^;,=]+=)'))) {
+      final cookie = part.split(';').first.trim();
+      if (cookie.startsWith('$name=')) return cookie;
+    }
+    return null;
+  }
+
   /// Simpan cookie tamu dari respons agar kuota perangkat tidak direset
   /// setiap permintaan (server menerbitkannya sekali per peramban).
   Future<void> _captureGuestCookie(http.BaseResponse response) async {
-    final setCookie = response.headers['set-cookie'];
-    if (setCookie == null || !setCookie.startsWith('$_guestName=')) return;
-    final cookie = setCookie.split(';').first.trim();
+    final cookie = cookieNamed(response.headers['set-cookie'], _guestName);
+    if (cookie == null) return;
     _guestCookie = cookie;
     await _storage.write(key: _guestKey, value: cookie);
   }
@@ -93,9 +107,16 @@ class MeurahApi {
     return AuthConfig.fromJson(json as Map<String, dynamic>);
   }
 
-  Future<AppUpdateInfo?> fetchAppUpdateInfo(String currentVersion) async {
+  Future<AppUpdateInfo?> fetchAppUpdateInfo(
+    String currentVersion, {
+    String? abi,
+  }) async {
+    final query = <String, String>{
+      'version': currentVersion,
+      if (abi != null && abi.isNotEmpty) 'abi': abi,
+    };
     final response = await _withTimeout(
-      _client.get(_uri('/app/update', {'version': currentVersion})),
+      _client.get(_uri('/app/update', query)),
     );
     final json = await _readJson(response, 'Gagal memeriksa pembaruan.');
     final update = json['update'];
@@ -134,9 +155,8 @@ class MeurahApi {
       ),
     );
     final json = await _readJson(response, 'Masuk dengan Google gagal.');
-    final setCookie = response.headers['set-cookie'];
-    final cookie = setCookie?.split(';').first.trim();
-    if (cookie == null || !cookie.startsWith('$_cookieName=')) {
+    final cookie = cookieNamed(response.headers['set-cookie'], _cookieName);
+    if (cookie == null) {
       throw const MeurahApiException('Sesi masuk tidak diterima. Coba lagi.');
     }
     _cookie = cookie;
@@ -266,6 +286,7 @@ class MeurahApi {
     required void Function(String) onDelta,
     required void Function(bool?, String) onDone,
     required void Function(String) onError,
+    void Function(Map<String, dynamic> meta)? onMeta,
   }) async {
     final request =
         http.AbortableRequest(
@@ -328,6 +349,7 @@ class MeurahApi {
           onDelta: onDelta,
           onDone: onDone,
           onError: onError,
+          onMeta: onMeta,
         );
       }
     }
@@ -337,6 +359,7 @@ class MeurahApi {
         onDelta: onDelta,
         onDone: onDone,
         onError: onError,
+        onMeta: onMeta,
       );
     }
   }
@@ -346,6 +369,7 @@ class MeurahApi {
     required void Function(String) onDelta,
     required void Function(bool?, String) onDone,
     required void Function(String) onError,
+    void Function(Map<String, dynamic> meta)? onMeta,
   }) {
     var event = 'message';
     final data = <String>[];
@@ -357,10 +381,23 @@ class MeurahApi {
       }
     }
     if (data.isEmpty) return;
-    final payload = jsonDecode(data.join('\n')) as Map<String, dynamic>;
+    // Koneksi tidak stabil bisa memotong JSON di tengah; stream tidak boleh
+    // ikut mati hanya karena satu event rusak.
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(data.join('\n'));
+    } on FormatException {
+      return;
+    }
+    if (decoded is! Map<String, dynamic>) return;
+    final payload = decoded;
     switch (event) {
+      case 'meta':
+        onMeta?.call(payload);
+        break;
       case 'delta':
-        onDelta(payload['text'] as String);
+        final text = payload['text'];
+        if (text is String) onDelta(text);
         break;
       case 'done':
         onDone(payload['grounded'] as bool?, payload['message_id'] as String);
@@ -385,17 +422,26 @@ class AppUpdateInfo {
     required this.required,
     required this.message,
     required this.downloadUrl,
+    this.latestVersion,
+    this.apkUrl,
+    this.apkSha256,
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) => AppUpdateInfo(
     required: json['required'] == true,
     message: json['message'] as String? ?? 'Versi baru tersedia.',
     downloadUrl: json['download_url'] as String? ?? '',
+    latestVersion: json['latest_version'] as String?,
+    apkUrl: json['apk_url'] as String?,
+    apkSha256: json['sha256'] as String?,
   );
 
   final bool required;
   final String message;
   final String downloadUrl;
+  final String? latestVersion;
+  final String? apkUrl;
+  final String? apkSha256;
 }
 
 class AuthConfig {

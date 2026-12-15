@@ -14,8 +14,8 @@ class ErrorBlock extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: AppColors.dangerWash,
-      border: Border.all(color: const Color(0xFFFECACA)),
+      color: context.appColors.dangerWash,
+      border: Border.all(color: context.appColors.dangerLine),
       borderRadius: BorderRadius.circular(14),
     ),
     child: Column(
@@ -23,7 +23,7 @@ class ErrorBlock extends StatelessWidget {
       children: [
         Text(
           error,
-          style: const TextStyle(color: AppColors.danger, height: 1.5),
+          style: TextStyle(color: context.appColors.danger, height: 1.5),
         ),
         const SizedBox(height: 4),
         TextButton.icon(

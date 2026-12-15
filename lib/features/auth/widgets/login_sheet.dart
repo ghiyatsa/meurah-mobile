@@ -12,7 +12,7 @@ Future<bool> showLoginSheet(
   if (!context.mounted) return false;
   final signedIn = await showModalBottomSheet<bool>(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: context.appColors.surface,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -53,7 +53,7 @@ Future<bool> showLoginSheet(
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.line,
+                    color: context.appColors.line,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -70,11 +70,11 @@ Future<bool> showLoginSheet(
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Riwayat percakapan tersimpan dan bisa dibuka lagi dari perangkat lain.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: AppColors.inkSoft,
+                    color: context.appColors.inkSoft,
                     fontSize: 13.5,
                     height: 1.5,
                   ),
@@ -84,8 +84,8 @@ Future<bool> showLoginSheet(
                   Text(
                     error!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.danger,
+                    style: TextStyle(
+                      color: context.appColors.danger,
                       fontSize: 12.5,
                     ),
                   ),
@@ -99,18 +99,18 @@ Future<bool> showLoginSheet(
                       minimumSize: const Size.fromHeight(48),
                     ),
                     child: busy
-                        ? const Row(
+                        ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               SizedBox.square(
                                 dimension: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: context.appColors.onAccent,
                                 ),
                               ),
-                              SizedBox(width: 10),
-                              Text('Menghubungkan…'),
+                              const SizedBox(width: 10),
+                              const Text('Menghubungkan…'),
                             ],
                           )
                         : const Text('Masuk dengan Google'),
@@ -118,7 +118,9 @@ Future<bool> showLoginSheet(
                 ),
                 const SizedBox(height: 6),
                 TextButton(
-                  onPressed: busy ? null : () => Navigator.pop(sheetContext, false),
+                  onPressed: busy
+                      ? null
+                      : () => Navigator.pop(sheetContext, false),
                   child: const Text('Nanti'),
                 ),
               ],

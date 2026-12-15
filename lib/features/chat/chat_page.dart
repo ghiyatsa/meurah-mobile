@@ -1,16 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../app/app_motion.dart';
+import '../../app/meurah_page_route.dart';
 import '../../meurah_api.dart';
+import '../../widgets/floating_app_bar.dart';
 import '../auth/auth_controller.dart';
 import '../auth/session_flows.dart';
 import '../chat/keyboard_inset_watcher.dart';
 import '../history/history_controller.dart';
+import '../settings/settings_page.dart';
 import '../update/update_controller.dart';
 import 'widgets/chat_app_bar.dart';
 import '../history/widgets/chat_drawer.dart';
-import '../history/widgets/delete_conversation_dialog.dart';
 import 'chat_controller.dart';
 import 'widgets/chat_body.dart';
 
@@ -23,10 +27,7 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage>
-    with
-        WidgetsBindingObserver,
-        KeyboardInsetWatcher,
-        SessionFlows {
+    with WidgetsBindingObserver, KeyboardInsetWatcher, SessionFlows {
   final _api = MeurahApi();
   late final _chat = ChatController(_api);
   late final _history = HistoryController(_api, _chat);
@@ -41,8 +42,28 @@ class _ChatPageState extends State<ChatPage>
 
   String? _connectionIssue;
 
+  /// Kunci pil header + tepi bawahnya terukur dari atas layar.
+  /// Padding atas konten dihitung dari pengukuran ini, bukan rumus
+  /// inset, karena inset di konteks body tidak sama dengan posisi pill.
+  final _pillKey = GlobalKey();
+  double? _headerBottom;
+
+  /// Auto reconnect: timer percobaan ulang saat koneksi bermasalah,
+  /// dengan jeda yang memanjang (2, 4, 8, lalu 15 detik).
+  Timer? _reconnectTimer;
+  int _reconnectAttempt = 0;
+  bool _reconnectInFlight = false;
+
   /// Drawer terbuka ikut menentukan perilaku tombol back.
   bool _drawerOpen = false;
+
+  /// Jarak dari ujung bawah yang masih dianggap "menempel" pada jawaban
+  /// terbaru. Di luar jarak ini pengguna sedang membaca ke atas, jadi delta
+  /// baru tidak boleh menyeret layar kembali ke bawah.
+  static const _stickThreshold = 240.0;
+
+  bool _stickToBottom = true;
+  bool _showJumpToBottom = false;
 
   @override
   AuthController get auth => _auth;
@@ -63,6 +84,7 @@ class _ChatPageState extends State<ChatPage>
   void initState() {
     super.initState();
     _inputFocus.addListener(_onFocusChanged);
+    _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
     _chat.signedIn = () => signedIn;
     _chat.onMessagesChanged = _scrollToEnd;
@@ -72,6 +94,7 @@ class _ChatPageState extends State<ChatPage>
     _history.onError = showMessage;
     bindUpdatePrompt();
     bootstrap();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measurePill());
   }
 
   @override
@@ -80,13 +103,17 @@ class _ChatPageState extends State<ChatPage>
   void _onFocusChanged() {
     if (!_inputFocus.hasFocus) resetKeyboardVisibility();
     if (mounted) setState(() {});
+    if (_inputFocus.hasFocus) _keepPinnedToBottom();
   }
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
     _input.dispose();
     _inputFocus.dispose();
-    _scroll.dispose();
+    _scroll
+      ..removeListener(_onScroll)
+      ..dispose();
     _api.dispose();
     _chat.dispose();
     _history.dispose();
@@ -104,8 +131,66 @@ class _ChatPageState extends State<ChatPage>
   }
 
   @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measurePill());
+    _keepPinnedToBottom();
+  }
+
+  /// Ukur tepi bawah pill header langsung dari render object-nya.
+  void _measurePill() {
+    final box = _pillKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !mounted) return;
+    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    if (_headerBottom == null || (bottom - _headerBottom!).abs() > 0.5) {
+      setState(() => _headerBottom = bottom);
+    }
+  }
+
+  @override
   void setConnectionIssue(String? issue) {
     if (mounted) setState(() => _connectionIssue = issue);
+    if (issue == null) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _reconnectAttempt = 0;
+    } else {
+      _scheduleReconnect();
+    }
+  }
+
+  /// Jadwalkan percobaan ulang berikutnya dengan jeda yang memanjang.
+  void _scheduleReconnect() {
+    _reconnectTimer?.cancel();
+    if (!mounted) return;
+    final attempt = _reconnectAttempt++;
+    final seconds = attempt >= 3 ? 15 : 2 << attempt;
+    _reconnectTimer = Timer(Duration(seconds: seconds), _attemptReconnect);
+  }
+
+  /// Satu percobaan ulang; kegagalan terjadwal lagi lewat
+  /// [setConnectionIssue], keberhasilan membatalkannya.
+  void _attemptReconnect() {
+    if (_reconnectInFlight || _connectionIssue == null || !mounted) return;
+    _reconnectInFlight = true;
+    unawaited(bootstrap().whenComplete(() => _reconnectInFlight = false));
+  }
+
+  /// Muat ulang manual (ikon awan di header): mulai lagi dari jeda awal.
+  void _reconnectManually() {
+    _reconnectAttempt = 0;
+    _reconnectTimer?.cancel();
+    _attemptReconnect();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    // Kembali ke app: coba sambung lagi segera, tidak menunggu timer.
+    if (state == AppLifecycleState.resumed && _connectionIssue != null) {
+      _reconnectTimer?.cancel();
+      _attemptReconnect();
+    }
   }
 
   @override
@@ -113,36 +198,102 @@ class _ChatPageState extends State<ChatPage>
     _chat.reset();
     _input.clear();
     _inputFocus.unfocus();
+    _stickToBottom = true;
+    if (_showJumpToBottom && mounted) {
+      setState(() => _showJumpToBottom = false);
+    }
   }
 
-  void _scrollToEnd() {
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final away =
+        pos.maxScrollExtent > 16 &&
+        pos.maxScrollExtent - pos.pixels > _stickThreshold;
+    _stickToBottom = !away;
+    if (away != _showJumpToBottom && mounted) {
+      setState(() => _showJumpToBottom = away);
+    }
+  }
+
+  /// Gulir ke ujung hanya saat pengguna memang sedang di bawah. [force]
+  /// dipakai setelah pertanyaan sendiri dikirim, ketika selalu benar untuk
+  /// kembali ke jawaban terbaru.
+  void _scrollToEnd({bool force = false}) {
+    if (force) {
+      _stickToBottom = true;
+      if (_showJumpToBottom && mounted) {
+        setState(() => _showJumpToBottom = false);
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
+      if (!force && !_stickToBottom) return;
+      final target = _scroll.position.maxScrollExtent;
+      if ((target - _scroll.position.pixels).abs() < 2) {
+        _onScroll();
+        return;
+      }
       _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
+        target,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
       );
     });
   }
 
+  /// Pertahankan posisi di ujung bawah saat viewport berubah karena
+  /// keyboard muncul/hilang atau kolom input membesar (fokus, multiline),
+  /// selama pengguna memang sedang menempel di bawah.
+  void _keepPinnedToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_stickToBottom || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      final target = position.maxScrollExtent;
+      if ((target - position.pixels).abs() > 0.5) position.jumpTo(target);
+    });
+  }
+
+  void _jumpToBottom() {
+    unawaited(HapticFeedback.selectionClick());
+    _scrollToEnd(force: true);
+  }
+
   /// Satu pintu untuk kirim, contoh, dan coba lagi: kolom tanya dikosongkan
   /// hanya bila pertanyaannya benar-benar diterima.
   void _ask(String question, {bool retry = false}) {
     if (!_chat.canAsk(question)) return;
+    unawaited(HapticFeedback.selectionClick());
     _input.clear();
     setState(() {});
     unawaited(_chat.ask(question, retry: retry));
+    _scrollToEnd(force: true);
   }
 
   Future<void> _deleteConversation(ConversationSummary summary) async {
-    if (!await confirmDeleteConversation(context, summary)) return;
     if (await _history.delete(summary)) showMessage('Percakapan dihapus.');
   }
 
+  void _openSettings() {
+    unawaited(
+      Navigator.push<void>(
+        context,
+        MeurahPageRoute<void>(
+          builder: (_) => SettingsPage(user: _auth.user),
+          transitionDurationOverride: AppMotion.duration(
+            context,
+            AppMotion.medium,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Berlangganan tema: seluruh subtree dibangun ulang saat brightness
+    // sistem berubah, termasuk widget yang hanya membaca token warna.
+    Theme.of(context);
     return ScaffoldMessenger(
       key: _messenger,
       child: PopScope(
@@ -154,6 +305,7 @@ class _ChatPageState extends State<ChatPage>
         },
         child: Scaffold(
           key: _scaffold,
+          extendBodyBehindAppBar: true,
           onDrawerChanged: (open) {
             if (mounted) setState(() => _drawerOpen = open);
           },
@@ -161,7 +313,9 @@ class _ChatPageState extends State<ChatPage>
           // percakapan dipilih, bukan saat halaman kebetulan di-rebuild
           // (mis. ketika drawer dibuka).
           appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(kToolbarHeight),
+            preferredSize: const Size.fromHeight(
+              ChatAppBar.barHeight + ChatAppBar.topMargin,
+            ),
             child: ListenableBuilder(
               listenable: _chat,
               builder: (context, _) => ChatAppBar(
@@ -171,8 +325,9 @@ class _ChatPageState extends State<ChatPage>
                 showNewConversation: _chat.messages.isNotEmpty,
                 sending: _chat.sending,
                 onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
-                onReconnect: bootstrap,
+                onReconnect: _reconnectManually,
                 onNewConversation: resetConversation,
+                pillKey: _pillKey,
               ),
             ),
           ),
@@ -186,25 +341,43 @@ class _ChatPageState extends State<ChatPage>
             onDelete: _deleteConversation,
             onLogin: openLoginSheet,
             onSignOut: openSignOutSheet,
+            onSettings: _openSettings,
             onUpdateTap: handleUpdateTap,
           ),
           body: SafeArea(
             top: false,
-            child: ListenableBuilder(
-              listenable: _chat,
-              builder: (context, _) => ChatBody(
-                chat: _chat,
-                scroll: _scroll,
-                input: _input,
-                focusNode: _inputFocus,
-                onAsk: _ask,
-                onRetry: (question) => _ask(question, retry: true),
-                onRate: (message, rating) =>
-                    unawaited(_chat.rate(message, rating)),
-                onNotice: showMessage,
-                onInputChanged: (_) => setState(() {}),
-                onSend: () => _ask(_input.text),
-              ),
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([_chat, _auth]),
+                    builder: (context, _) => ChatBody(
+                      chat: _chat,
+                      scroll: _scroll,
+                      input: _input,
+                      focusNode: _inputFocus,
+                      signedIn: signedIn,
+                      showJumpToBottom: _showJumpToBottom,
+                      headerBottomInset:
+                          _headerBottom ??
+                          MediaQuery.viewPaddingOf(context).top +
+                              FloatingAppBar.topMargin +
+                              FloatingAppBar.barHeight,
+                      onJumpToBottom: _jumpToBottom,
+                      onAsk: _ask,
+                      onRetry: (question) => _ask(question, retry: true),
+                      onRate: (message, rating) {
+                        unawaited(HapticFeedback.selectionClick());
+                        unawaited(_chat.rate(message, rating));
+                      },
+                      onNotice: showMessage,
+                      onSend: () => _ask(_input.text),
+                      onLogin: openLoginSheet,
+                      onInputHeightChanged: _keepPinnedToBottom,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

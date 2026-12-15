@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../app/app_motion.dart';
 import '../../../app/app_theme.dart';
 import '../../../app/copy.dart';
 import '../../../widgets/meurah_mark.dart';
@@ -22,76 +24,110 @@ class Welcome extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, viewport) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 32, 20, 20),
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: viewport.maxHeight - 52),
+          constraints: BoxConstraints(minHeight: viewport.maxHeight - 48),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
+              constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const MeurahMark(size: 28),
-                  const SizedBox(height: 20),
+                  // Logo masuk sekali tiap layar muka tampil: pudar naik
+                  // pelan, dihormati oleh reduced-motion lewat AppMotion.
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: AppMotion.duration(context, AppMotion.medium),
+                    curve: AppMotion.enter,
+                    builder: (context, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: 0.9 + 0.1 * t,
+                        child: child,
+                      ),
+                    ),
+                    child: const MeurahMark(size: 28),
+                  ),
+                  const SizedBox(height: 18),
                   Text(
                     greetingForToday(),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.ink,
+                    style: TextStyle(
+                      color: context.appColors.ink,
                       fontFamily: 'GoogleSans',
-                      fontSize: 32,
+                      fontSize: 30,
                       fontWeight: FontWeight.w600,
-                      height: 1.12,
+                      height: 1.15,
                       letterSpacing: -0.6,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Tanyakan soal KRS, UKT, cuti akademik, atau kelulusan. Meurah menjawab dari dokumen resmi Universitas Malikussaleh.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.inkSoft,
-                      fontSize: 14,
-                      height: 1.6,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
+                  const SizedBox(height: 22),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final example in examples)
-                        Material(
-                          color: Colors.white,
-                          shape: const StadiumBorder(
-                            side: BorderSide(color: AppColors.line),
-                          ),
-                          child: InkWell(
-                            customBorder: const StadiumBorder(),
-                            onTap: sending ? null : () => onExample(example),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              child: Text(
-                                example,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppColors.inkSoft,
-                                  fontSize: 12.5,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ),
+                      for (var i = 0; i < examples.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        _ExampleRow(
+                          text: examples[i],
+                          enabled: !sending,
+                          onTap: () => onExample(examples[i]),
                         ),
+                      ],
                     ],
                   ),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExampleRow extends StatelessWidget {
+  const _ExampleRow({
+    required this.text,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String text;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: context.appColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: context.appColors.line),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    color: context.appColors.inkSoft,
+                    fontSize: 13.5,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                LucideIcons.arrowUpRight,
+                size: 16,
+                color: context.appColors.inkFaint,
+              ),
+            ],
           ),
         ),
       ),
