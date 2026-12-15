@@ -45,7 +45,7 @@ class HistoryDrawer extends StatefulWidget {
   final bool hasMore;
   final VoidCallback onNewConversation;
   final ValueChanged<ConversationSummary> onOpen;
-  final ValueChanged<ConversationSummary> onDelete;
+  final Future<bool> Function(ConversationSummary) onDelete;
   final Future<void> Function({bool silent, bool full}) onRefresh;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
@@ -75,13 +75,38 @@ class _HistoryDrawerState extends State<HistoryDrawer> {
   bool get hasMore => widget.hasMore;
   VoidCallback get onNewConversation => widget.onNewConversation;
   ValueChanged<ConversationSummary> get onOpen => widget.onOpen;
-  ValueChanged<ConversationSummary> get onDelete => widget.onDelete;
+  Future<bool> Function(ConversationSummary) get onDelete => widget.onDelete;
   Future<void> Function({bool silent, bool full}) get onRefresh =>
       widget.onRefresh;
   VoidCallback get onLogin => widget.onLogin;
   VoidCallback get onSignOut => widget.onSignOut;
   VoidCallback get onSettings => widget.onSettings;
   ValueChanged<String> get onUpdateTap => widget.onUpdateTap;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCollapseIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant HistoryDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _initCollapseIfNeeded();
+  }
+
+  /// Penanda collapse awal diterapkan sekali dari luar build():
+  /// grup pertama (paling baru) terbuka, grup berikutnya diciutkan.
+  void _initCollapseIfNeeded() {
+    if (_collapseInitialized || widget.conversations.isEmpty) return;
+    final groups = <String, List<ConversationSummary>>{};
+    for (final item in widget.conversations) {
+      groups.putIfAbsent(groupLabel(item.updatedAt), () => []).add(item);
+    }
+    if (groups.isEmpty) return;
+    _collapseInitialized = true;
+    _collapsedGroups.addAll(groups.keys.skip(1));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +138,12 @@ class _HistoryDrawerState extends State<HistoryDrawer> {
                       HistoryHeader(
                         sending: sending,
                         onNewConversation: onNewConversation,
+                        // Tutup panel dulu agar halaman tidak bertumpuk
+                        // di atas drawer.
+                        onSettings: () {
+                          Navigator.pop(context);
+                          onSettings();
+                        },
                       ),
                       Expanded(child: _historyList(context)),
                       if (updateInfo != null)
@@ -132,15 +163,11 @@ class _HistoryDrawerState extends State<HistoryDrawer> {
                   user: user,
                   googleAvailable: googleAvailable,
                   onLogin: onLogin,
-                  // Tutup panel dulu agar lembar konfirmasi / halaman tidak
+                  // Tutup panel dulu agar lembar konfirmasi tidak
                   // bertumpuk di atas drawer.
                   onSignOut: () {
                     Navigator.pop(context);
                     onSignOut();
-                  },
-                  onSettings: () {
-                    Navigator.pop(context);
-                    onSettings();
                   },
                 ),
               ),
@@ -262,10 +289,6 @@ class _HistoryDrawerState extends State<HistoryDrawer> {
     final groups = <String, List<ConversationSummary>>{};
     for (final item in conversations) {
       groups.putIfAbsent(groupLabel(item.updatedAt), () => []).add(item);
-    }
-    if (!_collapseInitialized && groups.isNotEmpty) {
-      _collapseInitialized = true;
-      _collapsedGroups.addAll(groups.keys.skip(1));
     }
     return RefreshIndicator(
       onRefresh: () => onRefresh(full: true),

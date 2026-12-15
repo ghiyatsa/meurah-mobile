@@ -13,12 +13,24 @@ class UpdateController extends ChangeNotifier {
   AppUpdateInfo? info;
   bool checking = false;
 
+  /// Pemeriksaan terakhir gagal (jaringan/server), untuk membedakan
+  /// "sudah terbaru" dari "belum bisa memeriksa" pada pemeriksaan manual.
+  bool checkFailed = false;
+
   /// Diisi halaman untuk menawarkan pembaruan sekali per peluncuran.
   Future<void> Function(AppUpdateInfo info)? onAvailable;
 
-  Future<void> check() async {
-    if (checking) return;
+  /// Diisi halaman untuk menawarkan pembaruan dari pemeriksaan manual
+  /// (tombol di Pengaturan), melewati guard sekali per peluncuran.
+  Future<void> Function(AppUpdateInfo info)? onManualAvailable;
+
+  /// Periksa pembaruan. [manual] untuk ketukan pengguna di Pengaturan.
+  /// Mengembalikan info terbaru, atau null bila sudah terbaru/gagal
+  /// (lihat [checkFailed] untuk membedakannya).
+  Future<AppUpdateInfo?> check({bool manual = false}) async {
+    if (checking) return info;
     checking = true;
+    checkFailed = false;
     try {
       final abi = await InAppUpdater.getPrimaryAbi();
       final result = await _api.fetchAppUpdateInfo(
@@ -26,15 +38,23 @@ class UpdateController extends ChangeNotifier {
         abi: abi,
       );
       info = result;
-      notifyListeners();
-      if (result != null) await onAvailable?.call(result);
+      if (result != null) {
+        if (manual) {
+          await onManualAvailable?.call(result);
+        } else {
+          await onAvailable?.call(result);
+        }
+      }
+      return result;
     } catch (_) {
       // Gagal memeriksa bukan alasan mengganggu; kartu pembaruan tetap
       // muncul di sidebar saat pemeriksaan berikutnya berhasil.
       info = null;
-      notifyListeners();
+      checkFailed = true;
+      return null;
     } finally {
       checking = false;
+      notifyListeners();
     }
   }
 }

@@ -15,6 +15,7 @@ import '../settings/settings_page.dart';
 import '../update/update_controller.dart';
 import 'widgets/chat_app_bar.dart';
 import '../history/widgets/chat_drawer.dart';
+import '../history/widgets/history_search_popup.dart';
 import 'chat_controller.dart';
 import 'widgets/chat_body.dart';
 
@@ -96,6 +97,9 @@ class _ChatPageState extends State<ChatPage>
     _chat.cacheUserKey = () => _auth.user?.email;
     _chat.onMessagesChanged = _scrollToEnd;
     _chat.onError = showMessage;
+    _chat.onConnected = () {
+      if (_connectionIssue != null) setConnectionIssue(null);
+    };
     _chat.onAnswerFinished = () async {
       unawaited(_history.refresh(silent: true));
       _keepPinnedToBottom();
@@ -137,7 +141,7 @@ class _ChatPageState extends State<ChatPage>
   void showMessage(String message) {
     _messenger.currentState
       ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(friendlyErrorMessage(message))));
   }
 
   @override
@@ -160,6 +164,7 @@ class _ChatPageState extends State<ChatPage>
   @override
   void setConnectionIssue(String? issue) {
     if (mounted) setState(() => _connectionIssue = issue);
+    _chat.setOnline(issue == null);
     if (issue == null) {
       _reconnectTimer?.cancel();
       _reconnectTimer = null;
@@ -289,8 +294,70 @@ class _ChatPageState extends State<ChatPage>
     _scrollToEnd(force: true);
   }
 
-  Future<void> _deleteConversation(ConversationSummary summary) async {
-    if (await _history.delete(summary)) showMessage('Percakapan dihapus.');
+  Future<bool> _deleteConversation(ConversationSummary summary) async {
+    final deleted = await _history.delete(summary);
+    if (deleted) showMessage('Percakapan dihapus.');
+    return deleted;
+  }
+
+  /// Pemeriksaan pembaruan manual dari Pengaturan. Mengembalikan pesan
+  /// untuk snackbar halaman Pengaturan, atau null bila dialog
+  /// pembaruan sudah ditampilkan.
+  Future<String?> _checkUpdateManually() async {
+    final info = await _update.check(manual: true);
+    if (!mounted) return null;
+    if (info != null) return null;
+    return _update.checkFailed
+        ? 'Gagal memeriksa pembaruan. Periksa koneksi lalu coba lagi.'
+        : 'Aplikasi sudah versi terbaru.';
+  }
+
+  /// Popup melayang pencarian riwayat dari ikon cari di home,
+  /// menempel di bawah pill header dan mengembang ke bawah.
+  Future<void> _openSearch() async {
+    final topInset =
+        MediaQuery.viewPaddingOf(context).top +
+        FloatingAppBar.topMargin +
+        FloatingAppBar.barHeight;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pencarian',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: AppMotion.duration(context, AppMotion.small),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        return Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(12, topInset + 10, 12, 12),
+            child: ListenableBuilder(
+              listenable: _history,
+              builder: (context, _) => HistorySearchPopup(
+                conversations: _history.conversations,
+                activeConversationId: _chat.conversationId,
+                onOpen: (item) {
+                  Navigator.pop(dialogContext);
+                  unawaited(_history.open(item));
+                },
+                onDelete: _deleteConversation,
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, -0.03),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        );
+      },
+    );
   }
 
   void _openSettings() {
@@ -298,7 +365,14 @@ class _ChatPageState extends State<ChatPage>
       Navigator.push<void>(
         context,
         MeurahPageRoute<void>(
-          builder: (_) => SettingsPage(user: _auth.user),
+          builder: (_) => ListenableBuilder(
+            listenable: _update,
+            builder: (context, _) => SettingsPage(
+              user: _auth.user,
+              checkingUpdate: _update.checking,
+              onCheckUpdate: _checkUpdateManually,
+            ),
+          ),
           transitionDurationOverride: AppMotion.duration(
             context,
             AppMotion.medium,
@@ -346,6 +420,7 @@ class _ChatPageState extends State<ChatPage>
                 onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
                 onReconnect: _reconnectManually,
                 onNewConversation: resetConversation,
+                onSearch: _openSearch,
                 pillKey: _pillKey,
               ),
             ),

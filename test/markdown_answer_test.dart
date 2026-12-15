@@ -45,4 +45,36 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(Table), findsWidgets);
   });
+
+  testWidgets('URL tebal dalam kurung tidak menyisakan penanda **', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        '**Portal Akademik Unimal**: platform sistem informasi terintegrasi di '
+        '**http://portal.unimal.ac.id/** (juga ditulis '
+        '**https://portal.unimal.ac.id**). Dipakai dosen dan mahasiswa.',
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+    expect(
+      find.textContaining('portal.unimal.ac.id', findRichText: true),
+      findsWidgets,
+    );
+  });
+
+  testWidgets('URL tebal diikuti tanda baca lain tetap bersih', (tester) async {
+    await tester.pumpWidget(
+      _host('situs (**https://portal.unimal.ac.id**) resmi.'),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+    expect(
+      find.textContaining('portal.unimal.ac.id', findRichText: true),
+      findsWidgets,
+    );
+  });
 }

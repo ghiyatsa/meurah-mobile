@@ -6,12 +6,21 @@ import '../../../app/app_theme.dart';
 import '../../../app/copy.dart';
 import '../../../widgets/meurah_mark.dart';
 
-/// Layar muka: sapaan harian dan contoh pertanyaan.
+/// Layar muka: sapaan harian dan contoh pertanyaan. Contoh pertanyaan
+/// hanya tampil saat kolom input prompt fokus.
 class Welcome extends StatelessWidget {
-  const Welcome({super.key, required this.sending, required this.onExample});
+  const Welcome({
+    super.key,
+    required this.sending,
+    required this.onExample,
+    required this.composerFocus,
+  });
 
   final bool sending;
   final ValueChanged<String> onExample;
+
+  /// Fokus kolom input: contoh pertanyaan muncul hanya saat fokus.
+  final FocusNode composerFocus;
 
   static const examples = [
     'Bagaimana prosedur pengisian KRS bagi mahasiswa aktif?',
@@ -61,19 +70,54 @@ class Welcome extends StatelessWidget {
                       letterSpacing: -0.6,
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < examples.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 8),
-                        _ExampleRow(
-                          text: examples[i],
-                          enabled: !sending,
-                          onTap: () => onExample(examples[i]),
-                        ),
+                  // Contoh pertanyaan disembunyikan secara default dan
+                  // muncul (tinggi mengembang + memudar) hanya saat
+                  // kolom input prompt fokus.
+                  AnimatedBuilder(
+                    animation: composerFocus,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 22),
+                        for (var i = 0; i < examples.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          _ExampleRow(
+                            text: examples[i],
+                            enabled: !sending,
+                            onTap: () => onExample(examples[i]),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
+                    builder: (context, child) {
+                      final show = composerFocus.hasFocus;
+                      return TweenAnimationBuilder<double>(
+                        tween: Tween(end: show ? 1 : 0),
+                        duration: AppMotion.duration(context, AppMotion.small),
+                        curve: AppMotion.enter,
+                        builder: (context, t, _) {
+                          final clamped = t.clamp(0.0, 1.0);
+                          return ClipRect(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              heightFactor: clamped,
+                              child: IgnorePointer(
+                                ignoring: clamped < 0.99,
+                                child: Opacity(
+                                  opacity: clamped,
+                                  // Tersembunyi penuh (termasuk dari
+                                  // pembaca layar) saat tidak fokus.
+                                  child: ExcludeSemantics(
+                                    excluding: !show,
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ],
               ),

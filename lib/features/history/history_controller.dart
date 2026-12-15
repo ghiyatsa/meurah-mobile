@@ -61,13 +61,36 @@ class HistoryController extends ChangeNotifier {
     loadedFull = false;
     final cached = await _api.readHistoryCache(email);
     if (_disposed || userToken != _userToken || _loadedFromServer) return;
-    if (cached != null) {
-      conversations = cached;
+    // Percakapan lokal-only (gagal tersimpan ke server) ikut ditampilkan
+    // agar tetap bisa dibuka kembali dari sidebar.
+    final merged = await _withLocalOnly(cached ?? const []);
+    if (_disposed || userToken != _userToken || _loadedFromServer) return;
+    if (merged.isNotEmpty) {
+      conversations = merged;
       // Cache berisi lebih dari lima percakapan berarti dulu pernah dimuat
       // lengkap; tombol "muat semua" tidak perlu muncul lagi.
-      loadedFull = cached.length > recentLimit;
+      loadedFull = (cached?.length ?? 0) > recentLimit;
       _notify();
     }
+  }
+
+  /// Gabungkan daftar dasar dengan percakapan yang hanya ada di cache
+  /// lokal (belum tersimpan ke server), urut terbaru lebih dulu.
+  Future<List<ConversationSummary>> _withLocalOnly(
+    List<ConversationSummary> base,
+  ) async {
+    final key = _userKey;
+    if (key == null) return base;
+    final locals = await _api.localConversationSummaries(key);
+    if (locals.isEmpty) return base;
+    final ids = base.map((c) => c.id).toSet();
+    final merged = [
+      ...base,
+      for (final local in locals)
+        if (!ids.contains(local.id)) local,
+    ];
+    merged.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return merged;
   }
 
   /// Lepas akun aktif beserta daftarnya.
@@ -104,17 +127,25 @@ class HistoryController extends ChangeNotifier {
           refreshToken != _refreshToken) {
         return;
       }
-      conversations = fresh;
+      // Daftar tampil menggabungkan percakapan lokal-only; cache yang
+      // disimpan tetap daftar server apa adanya.
+      final merged = await _withLocalOnly(fresh);
+      if (_disposed ||
+          userToken != _userToken ||
+          refreshToken != _refreshToken) {
+        return;
+      }
+      conversations = merged;
       _loadedFromServer = true;
       if (wantFull) loadedFull = true;
       final key = _userKey;
-      if (key != null) await _api.writeHistoryCache(key, conversations);
+      if (key != null) await _api.writeHistoryCache(key, fresh);
     } catch (error) {
       if (!_disposed &&
           userToken == _userToken &&
           refreshToken == _refreshToken &&
           !silent) {
-        onError?.call(error.toString());
+        onError?.call(friendlyErrorMessage(error));
       }
     } finally {
       if (!_disposed &&
@@ -148,7 +179,7 @@ class HistoryController extends ChangeNotifier {
       _notify();
       return true;
     } catch (error) {
-      onError?.call(error.toString());
+      onError?.call(friendlyErrorMessage(error));
       return false;
     }
   }

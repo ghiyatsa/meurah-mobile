@@ -37,7 +37,7 @@ Future<bool> showSignOutSheet(
               if (!sheetContext.mounted) return;
               setSheetState(() {
                 busy = false;
-                error = exception.toString();
+                error = friendlyErrorMessage(exception);
               });
             }
           }

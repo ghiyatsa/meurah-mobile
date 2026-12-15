@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Splash screen API 21+: sama dengan drawable/ — latar splash_bg
+     (mengikuti varian night) dan logo Meurah di tengah, agar tidak
+     ada jeda layar putih polos antara splash sistem dan frame pertama. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/white" />
+    <item android:drawable="@color/splash_bg" />
+    <item
+        android:drawable="@drawable/splash_logo"
+        android:gravity="center" />
 </layer-list>

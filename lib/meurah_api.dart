@@ -332,6 +332,40 @@ class MeurahApi {
     stopped: json['stopped'] == true,
   );
 
+  /// Ringkasan percakapan yang hanya ada di cache lokal (belum tersimpan
+  /// ke server, mis. prompt gagal saat offline) agar tetap muncul dan
+  /// bisa dibuka kembali dari sidebar riwayat.
+  Future<List<ConversationSummary>> localConversationSummaries(
+    String userKey,
+  ) async {
+    try {
+      final dir = await _conversationCacheDir(userKey);
+      if (!await dir.exists()) return [];
+      final result = <ConversationSummary>[];
+      await for (final entity in dir.list()) {
+        if (entity is! File || !entity.path.endsWith('.json')) continue;
+        final name = entity.uri.pathSegments.last;
+        final id = name.substring(0, name.length - '.json'.length);
+        final conv = await readConversationCache(userKey, id);
+        if (conv == null || conv.messages.isEmpty) continue;
+        final modified = await entity.lastModified();
+        result.add(
+          ConversationSummary(
+            id: conv.id,
+            title: conv.title.isNotEmpty
+                ? conv.title
+                : conv.messages.first.content,
+            updatedAt: modified.millisecondsSinceEpoch / 1000,
+            messageCount: conv.messages.length,
+          ),
+        );
+      }
+      return result;
+    } on Object {
+      return [];
+    }
+  }
+
   Future<void> deleteConversationCache(
     String userKey,
     String conversationId,
@@ -465,12 +499,15 @@ class MeurahApi {
     await _readJson(response, 'Gagal menghapus percakapan.');
   }
 
-  Future<void> submitFeedback({required String rating}) async {
+  Future<void> submitFeedback({
+    required String? rating,
+    String? messageId,
+  }) async {
     final response = await _withTimeout(
       _client.post(
         _uri('/feedback'),
         headers: _headers(json: true),
-        body: jsonEncode({'rating': rating}),
+        body: jsonEncode({'rating': rating, 'message_id': messageId}),
       ),
     );
     await _readJson(response, 'Penilaian belum tersimpan.');
@@ -609,6 +646,155 @@ class MeurahApi {
   }
 }
 
+/// Petakan error teknis apa pun menjadi pesan ramah pengguna.
+///
+/// Deny-by-default: hanya teks yang terbukti ramah (pesan terkendali
+/// dari API/lapisan ini, atau kalimat Indonesia tanpa penanda teknis)
+/// yang diteruskan. Selebihnya digenerikkan per kategori agar tidak
+/// ada detail teknis — nama exception, kode HTTP, URL, stack trace —
+/// yang bocor ke UI. Pemetaan bersifat idempoten: pesan hasil
+/// pemetaan ini selalu lolos apa adanya saat dipetakan ulang.
+String friendlyErrorMessage(Object error) {
+  final text = error.toString().trim();
+  if (text.isEmpty) return 'Terjadi kesalahan. Coba lagi.';
+  final lower = text.toLowerCase();
+  bool has(String needle) => lower.contains(needle);
+  if (has('socketexception') ||
+      has('failed host lookup') ||
+      has('network is unreachable') ||
+      has('connection refused') ||
+      has('no address associated') ||
+      has('connection reset') ||
+      has('connection closed') ||
+      has('connection terminated') ||
+      has('handshake') ||
+      has('tls') ||
+      has('ssl') ||
+      has('failed to connect') ||
+      has('timed out') ||
+      has('timeout') ||
+      has('terlalu lama merespons')) {
+    return 'Tidak ada koneksi. Periksa internet lalu coba lagi.';
+  }
+  if (has('429') ||
+      has('too many requests') ||
+      has('terlalu banyak permintaan')) {
+    return 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.';
+  }
+  if (has('401') ||
+      has('403') ||
+      has('unauthorized') ||
+      has('forbidden') ||
+      has('sesi berakhir') ||
+      has('sesi tidak dapat diperiksa')) {
+    return 'Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan.';
+  }
+  if (has('500') ||
+      has('502') ||
+      has('503') ||
+      has('504') ||
+      has('bad gateway') ||
+      has('service unavailable') ||
+      has('internal server error')) {
+    return 'Layanan sedang bermasalah. Coba lagi beberapa saat.';
+  }
+  // Penanda teknis apa pun: jangan teruskan ke UI.
+  final technical =
+      has('exception') ||
+      has('error') ||
+      has('failed') ||
+      has('failure') ||
+      has('socket') ||
+      has('http') ||
+      has('connection') ||
+      has('connect') ||
+      has('errno') ||
+      has('os error') ||
+      has('platformexception') ||
+      has('formatexception') ||
+      has('typeerror') ||
+      has('stateerror') ||
+      has('rangeerror') ||
+      has('subtype') ||
+      has('null check') ||
+      has('cast') ||
+      has('uri') ||
+      has('dns') ||
+      has('unreachable') ||
+      has('refused') ||
+      has('broken pipe') ||
+      has('status code') ||
+      has('stack') ||
+      has('dart:') ||
+      has('package:') ||
+      has('(') ||
+      has('\n') ||
+      text.length > 180 ||
+      RegExp(r'\b[45]\d\d\b').hasMatch(text);
+  if (technical) return 'Terjadi kesalahan. Coba lagi.';
+
+  // Lolos hanya bila merupakan pesan terkendali (MeurahApiException
+  // dari lapisan ini / detail ramah backend) atau kalimat Indonesia
+  // yang bersih dari penanda teknis di atas.
+  const friendlyIndicators = [
+    'anda',
+    'arsip',
+    'berhasil',
+    'berkas',
+    'belum',
+    'sebentar',
+    'sedang',
+    'sudah',
+    'tidak',
+    'telah',
+    'coba lagi',
+    'gagal',
+    'harus',
+    'internet',
+    'jawaban',
+    'layanan',
+    'masuk',
+    'keluar',
+    'kuota',
+    'penilaian',
+    'percakapan',
+    'periksa',
+    'sesi',
+    'tersimpan',
+    'terputus',
+    'disalin',
+    'dihapus',
+    'dibuka',
+    'memuat',
+    'memeriksa',
+    'membuka',
+    'menghapus',
+    'sebagai',
+    'lagi',
+    'nanti',
+    'besok',
+    'tunggu',
+    'kembali',
+    'bermasalah',
+    'tersedia',
+    'ditemukan',
+    'dokumen',
+    'akun',
+    'identitas',
+    'terverifikasi',
+    'lengkap',
+    'melebihi',
+    'batas',
+    'valid',
+  ];
+  final indicatorPattern = RegExp(
+    r'\b(?:' + friendlyIndicators.join('|') + r')\b',
+  );
+  final looksFriendly =
+      error is MeurahApiException || indicatorPattern.hasMatch(lower);
+  return looksFriendly ? text : 'Terjadi kesalahan. Coba lagi.';
+}
+
 class MeurahApiException implements Exception {
   const MeurahApiException(this.message);
   final String message;
@@ -714,6 +900,9 @@ class ChatMessage {
     content: json['content'] as String,
     grounded: json['grounded'] as bool?,
     messageId: json['message_id'] as String?,
+    error: json['error'] as String?,
+    feedback: json['feedback'] as String?,
+    stopped: json['stopped'] == true,
   );
 
   Map<String, dynamic> toJson() => {

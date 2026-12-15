@@ -90,22 +90,26 @@ class AppColorsTheme extends ThemeExtension<AppColorsTheme> {
     accentWash: Color(0xFFEFF6FF),
   );
 
+  // Dark mode Matte Charcoal (zinc): permukaan hitam dof netral
+  // tanpa rona biru; aksen biru Meurah dipertahankan. Bukan hitam
+  // murni (#000) agar transisi abu di layar OLED tidak smearing dan
+  // hierarki sidebar (lebih gelap) vs permukaan tetap terlihat.
   static const dark = AppColorsTheme(
     accent: Color(0xFF60A5FA),
     accentInk: Color(0xFF93C5FD),
-    onAccent: Color(0xFF0F172A),
-    ink: Color(0xFFF8FAFC),
-    inkSoft: Color(0xFFCBD5E1),
-    inkFaint: Color(0xFF94A3B8),
-    line: Color(0xFF263449),
-    surfaceTwo: Color(0xFF1E293B),
-    surfaceSoft: Color(0xFF1C2940),
-    surface: Color(0xFF0F172A),
-    sidebar: Color(0xFF0B1220),
+    onAccent: Color(0xFF09090B),
+    ink: Color(0xFFF4F4F5),
+    inkSoft: Color(0xFFA1A1AA),
+    inkFaint: Color(0xFF83838C),
+    line: Color(0xFF27272A),
+    surfaceTwo: Color(0xFF1C1C1F),
+    surfaceSoft: Color(0xFF18181B),
+    surface: Color(0xFF111113),
+    sidebar: Color(0xFF0A0A0B),
     danger: Color(0xFFF87171),
-    dangerWash: Color(0xFF3B1518),
+    dangerWash: Color(0xFF2E1418),
     dangerLine: Color(0xFF7F1D1D),
-    accentWash: Color(0xFF16283F),
+    accentWash: Color(0xFF1B2432),
   );
 
   @override
@@ -176,7 +180,7 @@ extension AppColorsContext on BuildContext {
 }
 
 /// Tema aplikasi per brightness: terang identik seperti sebelumnya,
-/// gelap memakai palet token gelap di atas permukaan biru-kehitaman.
+/// gelap memakai palet Matte Charcoal (hitam dof netral).
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final dark = brightness == Brightness.dark;
   final palette = dark ? AppColorsTheme.dark : AppColorsTheme.light;
@@ -186,7 +190,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         brightness: brightness,
       ).copyWith(
         primary: palette.accent,
-        onPrimary: Colors.white,
+        onPrimary: palette.onAccent,
         surface: palette.surface,
         onSurface: palette.ink,
         error: palette.danger,

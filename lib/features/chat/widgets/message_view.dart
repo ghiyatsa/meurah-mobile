@@ -9,7 +9,6 @@ import '../../../app/app_theme.dart';
 import '../../../markdown_answer.dart';
 import '../../../meurah_api.dart';
 import '../../../widgets/meurah_mark.dart';
-import 'error_block.dart';
 
 /// Satu gelembung percakapan: pertanyaan pengguna atau jawaban asisten.
 class MessageView extends StatelessWidget {
@@ -21,6 +20,8 @@ class MessageView extends StatelessWidget {
     required this.onRetry,
     required this.onRate,
     required this.onNotice,
+    this.promptFailed = false,
+    this.onPromptRetry,
   });
 
   final ChatMessage message;
@@ -31,6 +32,13 @@ class MessageView extends StatelessWidget {
   final VoidCallback onRetry;
   final ValueChanged<String> onRate;
   final ValueChanged<String> onNotice;
+
+  /// Bubble pengguna ini gagal terkirim (jawaban error tanpa isi):
+  /// tampilkan border merah pada bubble.
+  final bool promptFailed;
+
+  /// Kirim ulang pertanyaan dari bubble pengguna (hanya saat gagal).
+  final VoidCallback? onPromptRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +64,9 @@ class MessageView extends StatelessWidget {
               ],
             )
           else if (message.error != null && message.content.isEmpty)
-            ErrorBlock(error: message.error!, onRetry: onRetry)
+            // Gagal total: keterangan + retry kini di bawah bubble
+            // pengguna (border merah), bukan kotak terpisah di sini.
+            const SizedBox.shrink()
           else if (isRefusal)
             _refusal(context)
           else if (message.content.isNotEmpty)
@@ -81,7 +91,7 @@ class MessageView extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '${message.error} Jawaban di atas mungkin belum lengkap.',
+                '${friendlyErrorMessage(message.error!)} Jawaban di atas mungkin belum lengkap.',
                 style: TextStyle(
                   color: context.appColors.danger,
                   fontSize: 12,
@@ -126,27 +136,56 @@ class MessageView extends StatelessWidget {
   Widget _userBubble(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 10),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
-            decoration: BoxDecoration(
-              color: context.appColors.surfaceTwo,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(18),
-                topRight: Radius.circular(18),
-                bottomLeft: Radius.circular(18),
-                bottomRight: Radius.circular(6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+              decoration: BoxDecoration(
+                color: context.appColors.surfaceTwo,
+                border: promptFailed
+                    ? Border.all(color: context.appColors.dangerLine)
+                    : null,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(18),
+                  bottomRight: Radius.circular(6),
+                ),
+              ),
+              child: SelectableText(
+                message.content,
+                style: TextStyle(color: context.appColors.ink, height: 1.5),
               ),
             ),
-            child: SelectableText(
-              message.content,
-              style: TextStyle(color: context.appColors.ink, height: 1.5),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (promptFailed && onPromptRetry != null)
+                  IconButton(
+                    tooltip: 'Coba lagi',
+                    onPressed: onPromptRetry,
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                      foregroundColor: context.appColors.danger,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 34,
+                      height: 34,
+                    ),
+                    icon: const Icon(LucideIcons.refreshCw, size: 16),
+                  ),
+                _CopyButton(text: message.content),
+              ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -190,7 +229,7 @@ class MessageView extends StatelessWidget {
   );
 }
 
-class _MessageActions extends StatefulWidget {
+class _MessageActions extends StatelessWidget {
   const _MessageActions({
     required this.content,
     required this.messageId,
@@ -204,32 +243,6 @@ class _MessageActions extends StatefulWidget {
   final String? feedback;
   final ValueChanged<String> onRate;
   final ValueChanged<String> onNotice;
-
-  @override
-  State<_MessageActions> createState() => _MessageActionsState();
-}
-
-class _MessageActionsState extends State<_MessageActions> {
-  bool _copied = false;
-  Timer? _copyTimer;
-
-  @override
-  void dispose() {
-    _copyTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _copy() async {
-    unawaited(HapticFeedback.selectionClick());
-    await Clipboard.setData(ClipboardData(text: widget.content));
-    if (!mounted) return;
-    _copyTimer?.cancel();
-    setState(() => _copied = true);
-    _copyTimer = Timer(const Duration(milliseconds: 1800), () {
-      if (mounted) setState(() => _copied = false);
-    });
-    widget.onNotice('Jawaban disalin.');
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -249,57 +262,34 @@ class _MessageActionsState extends State<_MessageActions> {
           spacing: 0,
           runSpacing: 0,
           children: [
-            IconButton(
-              tooltip: 'Salin jawaban',
-              onPressed: _copy,
-              style: buttonStyle,
-              constraints: constraints,
-              icon: AnimatedSwitcher(
-                duration: AppMotion.duration(context, AppMotion.small),
-                switchInCurve: Curves.easeOutBack,
-                switchOutCurve: Curves.easeIn,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: ScaleTransition(scale: animation, child: child),
-                ),
-                child: Icon(
-                  _copied ? LucideIcons.check : LucideIcons.copy,
-                  key: ValueKey<bool>(_copied),
-                  size: 16,
-                  color: _copied
-                      ? context.appColors.accent
-                      : context.appColors.inkFaint,
-                ),
-              ),
+            _CopyButton(
+              text: content,
+              onCopied: () => onNotice('Jawaban disalin.'),
             ),
-            if (widget.messageId != null) ...[
+            if (messageId != null) ...[
               IconButton(
                 tooltip: 'Jawaban berguna',
-                onPressed: widget.feedback == null
-                    ? () => widget.onRate('up')
-                    : null,
+                onPressed: messageId == null ? null : () => onRate('up'),
                 style: buttonStyle,
                 constraints: constraints,
                 icon: _WiggleIcon(
                   icon: LucideIcons.thumbsUp,
-                  active: widget.feedback == 'up',
+                  active: feedback == 'up',
                   activeColor: context.appColors.accent,
                 ),
               ),
               IconButton(
                 tooltip: 'Jawaban kurang berguna',
-                onPressed: widget.feedback == null
-                    ? () => widget.onRate('down')
-                    : null,
+                onPressed: messageId == null ? null : () => onRate('down'),
                 style: buttonStyle,
                 constraints: constraints,
                 icon: _WiggleIcon(
                   icon: LucideIcons.thumbsDown,
-                  active: widget.feedback == 'down',
+                  active: feedback == 'down',
                   activeColor: context.appColors.danger,
                 ),
               ),
-              if (widget.feedback != null)
+              if (feedback != null)
                 Padding(
                   padding: EdgeInsets.only(left: 4),
                   child: Text(
@@ -312,6 +302,72 @@ class _MessageActionsState extends State<_MessageActions> {
                 ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tombol salin bersama untuk bubble pengguna dan tindakan jawaban:
+/// ikon berubah jadi centang sesaat setelah tersalin.
+class _CopyButton extends StatefulWidget {
+  const _CopyButton({required this.text, this.onCopied});
+
+  final String text;
+  final VoidCallback? onCopied;
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  bool _copied = false;
+  Timer? _copyTimer;
+
+  @override
+  void dispose() {
+    _copyTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    unawaited(HapticFeedback.selectionClick());
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    _copyTimer?.cancel();
+    setState(() => _copied = true);
+    _copyTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _copied = false);
+    });
+    widget.onCopied?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Salin pesan',
+      onPressed: _copy,
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+        foregroundColor: context.appColors.inkFaint,
+      ),
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      icon: AnimatedSwitcher(
+        duration: AppMotion.duration(context, AppMotion.small),
+        switchInCurve: Curves.easeOutBack,
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(scale: animation, child: child),
+        ),
+        child: Icon(
+          _copied ? LucideIcons.check : LucideIcons.copy,
+          key: ValueKey<bool>(_copied),
+          size: 16,
+          color: _copied
+              ? context.appColors.accent
+              : context.appColors.inkFaint,
         ),
       ),
     );

@@ -30,7 +30,7 @@ class ChatDrawer extends StatelessWidget {
   final UpdateController update;
   final bool signedIn;
   final VoidCallback onNewConversation;
-  final ValueChanged<ConversationSummary> onDelete;
+  final Future<bool> Function(ConversationSummary) onDelete;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
   final VoidCallback onSettings;

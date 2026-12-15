@@ -64,6 +64,27 @@ class _ChatBodyState extends State<ChatBody> {
   /// Tinggi kolom tanya (termasuk ajakan masuk bila tampil) terukur.
   double _inputHeight = 0;
 
+  /// Banner galat global ditutup pengguna untuk galat yang sedang
+  /// tampil ini; direset setiap nomor urut galat controller berubah.
+  bool _bannerDismissed = false;
+  int _bannerSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _bannerSeq = widget.chat.promptErrorSeq;
+  }
+
+  @override
+  void didUpdateWidget(ChatBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final seq = widget.chat.promptErrorSeq;
+    if (seq != _bannerSeq) {
+      _bannerSeq = seq;
+      _bannerDismissed = false;
+    }
+  }
+
   void _onInputSize(Size size) {
     if (!mounted || (size.height - _inputHeight).abs() <= 0.5) return;
     setState(() => _inputHeight = size.height);
@@ -81,6 +102,7 @@ class _ChatBodyState extends State<ChatBody> {
             scroll: widget.scroll,
             headerBottomInset: widget.headerBottomInset,
             bottomInset: _inputHeight,
+            composerFocus: widget.focusNode,
             onAsk: widget.onAsk,
             onRetry: widget.onRetry,
             onRate: widget.onRate,
@@ -172,6 +194,12 @@ class _ChatBodyState extends State<ChatBody> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (chat.promptError != null && !_bannerDismissed)
+                            _PromptErrorBanner(
+                              text: chat.promptError!,
+                              onDismiss: () =>
+                                  setState(() => _bannerDismissed = true),
+                            ),
                           // Ajakan masuk baru muncul setelah percakapan tamu ada
                           // isinya; di layar muka ia hanya menambah bising.
                           if (!widget.signedIn && chat.messages.isNotEmpty)
@@ -181,7 +209,6 @@ class _ChatBodyState extends State<ChatBody> {
                             focusNode: widget.focusNode,
                             sending: chat.sending,
                             canSend: chat.canAsk(value.text),
-                            saveIssue: chat.saveIssue,
                             onSend: widget.onSend,
                             onStop: chat.stopAnswer,
                           ),
@@ -233,6 +260,69 @@ class _RenderMeasureSize extends RenderProxyBox {
       final snapshot = size;
       WidgetsBinding.instance.addPostFrameCallback((_) => onSize(snapshot));
     }
+  }
+}
+
+/// Banner galat melayang tepat di atas kolom input: kartu dengan
+/// permukaan tembus seperti pill/composer berisi detail error ramah
+/// dan tombol tutup. Retry pengiriman ada di bawah bubble pengguna.
+class _PromptErrorBanner extends StatelessWidget {
+  const _PromptErrorBanner({required this.text, required this.onDismiss});
+
+  final String text;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: context.appColors.surface.withValues(alpha: 0.88),
+          border: Border.all(color: context.appColors.dangerLine),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0A101828),
+              blurRadius: 12,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(
+              LucideIcons.cloudOff,
+              size: 16,
+              color: context.appColors.danger,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                friendlyErrorMessage(text),
+                style: TextStyle(
+                  color: context.appColors.danger,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Tutup',
+              onPressed: onDismiss,
+              style: IconButton.styleFrom(
+                foregroundColor: context.appColors.danger,
+                minimumSize: const Size.square(36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.zero,
+              ),
+              icon: const Icon(LucideIcons.x, size: 18),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

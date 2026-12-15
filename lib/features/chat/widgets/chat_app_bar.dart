@@ -17,6 +17,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onOpenDrawer,
     required this.onReconnect,
     required this.onNewConversation,
+    required this.onSearch,
     this.pillKey,
   });
 
@@ -27,6 +28,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onOpenDrawer;
   final VoidCallback onReconnect;
   final VoidCallback onNewConversation;
+
+  /// Buka drawer dengan kolom pencarian terfokus (khusus home).
+  final VoidCallback onSearch;
 
   /// Kunci pil header untuk diukur posisinya oleh halaman utama.
   final Key? pillKey;
@@ -98,6 +102,18 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
                 icon: const Icon(LucideIcons.cloudOff, size: 20),
               ),
+            ),
+          // Pencarian hanya di home (judul masih kosong): sisi kanan
+          // header kosong pada kondisi itu, diisi pintasan cari riwayat.
+          if (title.isEmpty && !titleLoading)
+            IconButton(
+              tooltip: 'Cari percakapan',
+              onPressed: onSearch,
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(44),
+                foregroundColor: context.appColors.ink,
+              ),
+              icon: const Icon(LucideIcons.search, size: 20),
             ),
           if (showNewConversation)
             IconButton(

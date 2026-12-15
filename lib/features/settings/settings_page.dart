@@ -10,9 +10,21 @@ import '../../widgets/meurah_mark.dart';
 
 /// Halaman pengaturan: profil akun dan info aplikasi.
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, required this.user});
+  const SettingsPage({
+    super.key,
+    required this.user,
+    required this.onCheckUpdate,
+    required this.checkingUpdate,
+  });
 
   final MeurahUser? user;
+
+  /// Pemeriksaan pembaruan manual (tombol di kartu Tentang Aplikasi).
+  /// Mengembalikan pesan snackbar, atau null bila dialog ditampilkan.
+  final Future<String?> Function()? onCheckUpdate;
+
+  /// Sedang memeriksa pembaruan; tombol dinonaktifkan + spinner tampil.
+  final bool checkingUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +191,60 @@ class SettingsPage extends StatelessWidget {
                     _ReadOnlyRow(
                       label: 'Situs web',
                       value: 'meurah.ghiyatsa.web.id',
+                    ),
+                    SizedBox(height: 6),
+                    Divider(height: 1),
+                    SizedBox(height: 4),
+                    InkWell(
+                      onTap: checkingUpdate
+                          ? null
+                          : () async {
+                              final message = await onCheckUpdate?.call();
+                              if (message == null || !context.mounted) {
+                                return;
+                              }
+                              ScaffoldMessenger.of(
+                                context,
+                              ).showSnackBar(SnackBar(content: Text(message)));
+                            },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Row(
+                          children: [
+                            Icon(
+                              LucideIcons.refreshCw,
+                              size: 17,
+                              color: context.appColors.inkSoft,
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Periksa pembaruan',
+                                style: TextStyle(
+                                  color: context.appColors.ink,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (checkingUpdate)
+                              SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: context.appColors.inkFaint,
+                                ),
+                              )
+                            else
+                              Icon(
+                                LucideIcons.chevronRight,
+                                size: 16,
+                                color: context.appColors.inkFaint,
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),

@@ -12,7 +12,6 @@ class Composer extends StatelessWidget {
     required this.focusNode,
     required this.sending,
     required this.canSend,
-    required this.saveIssue,
     required this.onSend,
     required this.onStop,
   });
@@ -21,32 +20,21 @@ class Composer extends StatelessWidget {
   final FocusNode focusNode;
   final bool sending;
   final bool canSend;
-  final String? saveIssue;
   final VoidCallback onSend;
   final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
     final focused = focusNode.hasFocus;
+    // Border menyala saat fokus atau saat jawaban sedang disusun
+    // (streaming): input lepas fokus setelah kirim, jadi glow streaming
+    // tidak bergantung pada fokus.
+    final glowing = focused || sending;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (saveIssue != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  saveIssue!,
-                  style: TextStyle(
-                    color: context.appColors.danger,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ),
           AnimatedSize(
             duration: AppMotion.duration(context, AppMotion.small),
             curve: AppMotion.enter,
@@ -58,7 +46,7 @@ class Composer extends StatelessWidget {
               decoration: BoxDecoration(
                 color: context.appColors.surface.withValues(alpha: 0.88),
                 border: Border.all(
-                  color: focused
+                  color: glowing
                       ? Color.lerp(
                           context.appColors.accent,
                           context.appColors.surface,
@@ -67,7 +55,7 @@ class Composer extends StatelessWidget {
                       : context.appColors.line,
                 ),
                 borderRadius: BorderRadius.circular(focused ? 20 : 28),
-                boxShadow: focused
+                boxShadow: glowing
                     ? [
                         BoxShadow(
                           color: context.appColors.accent.withValues(

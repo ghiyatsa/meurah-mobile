@@ -16,6 +16,7 @@ class ThreadView extends StatelessWidget {
     required this.scroll,
     this.headerBottomInset = 0,
     this.bottomInset = 0,
+    required this.composerFocus,
     required this.onAsk,
     required this.onRetry,
     required this.onRate,
@@ -34,6 +35,10 @@ class ThreadView extends StatelessWidget {
 
   /// Tinggi kolom input terukur (termasuk saat fokus/multiline).
   final double bottomInset;
+
+  /// Fokus kolom input: contoh pertanyaan di layar muka hanya tampil
+  /// saat kolom input fokus.
+  final FocusNode composerFocus;
   final ValueChanged<String> onAsk;
   final ValueChanged<String> onRetry;
   final void Function(ChatMessage message, String rating) onRate;
@@ -74,7 +79,11 @@ class ThreadView extends StatelessWidget {
                   top: headerBottomInset,
                   bottom: bottomInset + edgeGap - 20,
                 ),
-                child: Welcome(sending: chat.sending, onExample: onAsk),
+                child: Welcome(
+                  sending: chat.sending,
+                  onExample: onAsk,
+                  composerFocus: composerFocus,
+                ),
               ),
             )
           : KeyedSubtree(
@@ -101,6 +110,15 @@ class ThreadView extends StatelessWidget {
                       : index > 0
                       ? messages[index - 1].content
                       : '';
+                  final answer = !message.isUser || index + 1 >= messages.length
+                      ? null
+                      : messages[index + 1];
+                  final promptFailed =
+                      message.isUser &&
+                      answer != null &&
+                      answer.error != null &&
+                      answer.content.isEmpty &&
+                      !answer.streaming;
                   return Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 720),
@@ -112,6 +130,10 @@ class ThreadView extends StatelessWidget {
                         onRetry: () => onRetry(question),
                         onRate: (rating) => onRate(message, rating),
                         onNotice: onNotice,
+                        promptFailed: promptFailed,
+                        onPromptRetry: promptFailed
+                            ? () => onRetry(message.content)
+                            : null,
                       ),
                     ),
                   );

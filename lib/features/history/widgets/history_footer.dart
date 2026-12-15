@@ -5,7 +5,8 @@ import '../../../app/app_theme.dart';
 import '../../../meurah_api.dart';
 import '../../../widgets/avatar.dart';
 
-/// Kontainer akun di kaki sidebar: masuk/profil, pengaturan, dan keluar.
+/// Kontainer akun di kaki sidebar: masuk/profil dan keluar.
+/// (Pengaturan berada di kepala sidebar, sejajar logo.)
 class HistoryFooter extends StatelessWidget {
   const HistoryFooter({
     super.key,
@@ -13,14 +14,12 @@ class HistoryFooter extends StatelessWidget {
     required this.googleAvailable,
     required this.onLogin,
     required this.onSignOut,
-    required this.onSettings,
   });
 
   final MeurahUser? user;
   final bool googleAvailable;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
-  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -75,15 +74,6 @@ class HistoryFooter extends StatelessWidget {
           ),
         ),
       ),
-      IconButton(
-        tooltip: 'Pengaturan',
-        onPressed: onSettings,
-        style: IconButton.styleFrom(
-          minimumSize: const Size.square(44),
-          foregroundColor: context.appColors.inkFaint,
-        ),
-        icon: const Icon(LucideIcons.settings, size: 18),
-      ),
     ],
   );
 
@@ -115,15 +105,6 @@ class HistoryFooter extends StatelessWidget {
             ),
           ],
         ),
-      ),
-      IconButton(
-        tooltip: 'Pengaturan',
-        onPressed: onSettings,
-        style: IconButton.styleFrom(
-          minimumSize: const Size.square(40),
-          foregroundColor: context.appColors.inkFaint,
-        ),
-        icon: const Icon(LucideIcons.settings, size: 18),
       ),
       IconButton(
         tooltip: 'Keluar dari akun',

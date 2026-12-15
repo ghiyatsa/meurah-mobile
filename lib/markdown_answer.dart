@@ -139,13 +139,28 @@ class ChatMarkdown extends StatelessWidget {
         // tepi layar ponsel (FixedColumnWidth bisa meluap di 3+ kolom).
         tableColumnWidth: const FlexColumnWidth(),
         tablePadding: const EdgeInsets.symmetric(vertical: 6),
-        tableBorder: TableBorder.all(color: context.appColors.line, width: 0.7),
+        // Border tabel mengikuti gaya kartu aplikasi: sudut membulat
+        // 12 (builder memotong tabel ke radius border ini), hanya
+        // garis horizontal rambut antar baris — tanpa garis vertikal
+        // antar kolom yang terkesan spreadsheet berat.
+        tableBorder: TableBorder(
+          top: BorderSide(color: context.appColors.line, width: 0.7),
+          bottom: BorderSide(color: context.appColors.line, width: 0.7),
+          left: BorderSide(color: context.appColors.line, width: 0.7),
+          right: BorderSide(color: context.appColors.line, width: 0.7),
+          horizontalInside: BorderSide(
+            color: context.appColors.line,
+            width: 0.7,
+          ),
+          verticalInside: BorderSide.none,
+          borderRadius: BorderRadius.circular(12),
+        ),
         tableHeadCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
+          horizontal: 12,
           vertical: 9,
         ),
         tableCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
+          horizontal: 12,
           vertical: 8,
         ),
         tableHeadCellsDecoration: BoxDecoration(
@@ -193,8 +208,16 @@ String _prepareMarkdown(String content) {
     RegExp(r'^(\s*)(\d+)\)\s+', multiLine: true),
     (match) => '${match[1]}${match[2]}. ',
   );
-  final lastRow = numbered.trimRight().split('\n').last.trimLeft();
+  // Autolink GFM menelan "**" penutup pada URL tebal yang diikuti ")",
+  // sehingga penanda tampil mentah — dan bentuk link tebal eksplisit
+  // pun gagal terurai. Lepas penanda tebal khusus URL: autolink tetap
+  // menampilkannya sebagai tautan bersih di semua konteks tanda baca.
+  final boldUrls = numbered.replaceAllMapped(
+    RegExp(r'\*\*((?:https?://|www\.)[^\s*]+?)\*\*'),
+    (match) => match[1]!,
+  );
+  final lastRow = boldUrls.trimRight().split('\n').last.trimLeft();
   return lastRow.startsWith('|') && !lastRow.endsWith('|')
-      ? '${numbered.trimRight()} |'
-      : numbered;
+      ? '${boldUrls.trimRight()} |'
+      : boldUrls;
 }

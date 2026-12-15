@@ -4,17 +4,19 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/app_theme.dart';
 import '../../../widgets/meurah_mark.dart';
 
-/// Kepala panel riwayat: tutup panel, nama aplikasi, dan tombol percakapan
-/// baru.
+/// Kepala panel riwayat: tutup panel, logo aplikasi, tombol pengaturan
+/// di ujung kanan (sejajar logo), dan tombol percakapan baru.
 class HistoryHeader extends StatelessWidget {
   const HistoryHeader({
     super.key,
     required this.sending,
     required this.onNewConversation,
+    required this.onSettings,
   });
 
   final bool sending;
   final VoidCallback onNewConversation;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +67,15 @@ class HistoryHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Pengaturan',
+                  onPressed: onSettings,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(44),
+                    foregroundColor: context.appColors.inkSoft,
+                  ),
+                  icon: const Icon(LucideIcons.settings, size: 20),
                 ),
               ],
             ),

@@ -50,7 +50,7 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
       failure ??= error;
     }
     if (!mounted) return;
-    setConnectionIssue(failure?.toString());
+    setConnectionIssue(failure == null ? null : friendlyErrorMessage(failure));
     if (signedIn) {
       // Cache dibaca lebih dulu: daftar langsung tampil dan kunci akun
       // sudah terpasang sebelum penyegaran menyimpan hasilnya.
@@ -96,6 +96,18 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
     await _loginGate;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
+    await _showUpdatePromptNow(info);
+  }
+
+  /// Tawaran manual dari Pengaturan: selalu tampilkan, lewati guard
+  /// sekali per peluncuran (pengguna mungkin sudah men-skip popup awal).
+  Future<void> promptUpdateNow(AppUpdateInfo info) async {
+    _updatePrompted = true;
+    if (!mounted) return;
+    await _showUpdatePromptNow(info);
+  }
+
+  Future<void> _showUpdatePromptNow(AppUpdateInfo info) async {
     await showUpdatePrompt(
       context,
       info,
@@ -107,7 +119,10 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
   }
 
   /// Pasang callback pembaruan; panggil sekali saat init.
-  void bindUpdatePrompt() => update.onAvailable = _promptUpdate;
+  void bindUpdatePrompt() {
+    update.onAvailable = _promptUpdate;
+    update.onManualAvailable = promptUpdateNow;
+  }
 
   Future<bool> openLoginSheet() async {
     if (!auth.googleAvailable) {

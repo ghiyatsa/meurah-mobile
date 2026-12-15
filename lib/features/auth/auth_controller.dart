@@ -73,12 +73,19 @@ class AuthController extends ChangeNotifier {
     } catch (error) {
       if (error is GoogleSignInException) {
         if (error.code == GoogleSignInExceptionCode.canceled) return '';
-        return error.description ??
-            'Masuk dengan Google gagal (${error.code.name}).';
+        if (error.code == GoogleSignInExceptionCode.clientConfigurationError ||
+            error.code ==
+                GoogleSignInExceptionCode.providerConfigurationError) {
+          return 'Masuk dengan Google belum dikonfigurasi dengan benar untuk aplikasi ini.';
+        }
+        if (error.code == GoogleSignInExceptionCode.interrupted) {
+          return 'Masuk dengan Google terganggu. Coba lagi.';
+        }
+        return friendlyErrorMessage(error);
       }
       final message = error.toString();
       if (message.toLowerCase().contains('canceled')) return '';
-      return message;
+      return friendlyErrorMessage(error);
     }
   }
 
