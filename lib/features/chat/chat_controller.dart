@@ -27,6 +27,9 @@ class ChatController extends ChangeNotifier {
   /// Diisi halaman saat pengguna masuk; penyimpanan hanya untuk akun.
   bool Function() signedIn = () => false;
 
+  /// Kunci cache per akun (surel); kosong berarti tanpa cache (tamu).
+  String? Function() cacheUserKey = () => null;
+
   /// Dipanggil setelah jawaban selesai untuk menyegarkan riwayat.
   Future<void> Function()? onAnswerFinished;
 
@@ -70,6 +73,7 @@ class ChatController extends ChangeNotifier {
     conversationTitle = '';
     saveIssue = null;
     sending = false;
+    unawaited(_api.forgetLastConversation());
     _notify();
   }
 
@@ -191,6 +195,7 @@ class ChatController extends ChangeNotifier {
     // Simpan juga saat gagal atau dihentikan: backend sudah mencatat
     // pertanyaan sejak awal, dan jawaban parsial tetap berguna di riwayat.
     await saveCurrentConversation(silent: true);
+    await _cacheCurrent();
     if (!_disposed && signedIn()) await onAnswerFinished?.call();
   }
 
@@ -205,6 +210,16 @@ class ChatController extends ChangeNotifier {
     }
     abort.complete();
     _notify();
+  }
+
+  /// Simpan isi percakapan aktif ke cache lokal (hanya saat masuk) dan
+  /// ingat sebagai percakapan terakhir untuk dibuka saat aplikasi dibuka.
+  Future<void> _cacheCurrent() async {
+    final key = cacheUserKey();
+    final id = conversationId;
+    if (key == null || id == null || messages.isEmpty) return;
+    await _api.writeConversationCache(key, id, conversationTitle, messages);
+    await _api.rememberLastConversation(id);
   }
 
   Future<void> saveCurrentConversation({bool silent = false}) async {
@@ -234,8 +249,27 @@ class ChatController extends ChangeNotifier {
     final previousTitle = conversationTitle;
     final previousId = conversationId;
     conversationTitle = summary.title;
-    opening = true;
-    _notify();
+    // Cache-first: bila isi percakapan ini pernah dimuat, tampilkan
+    // seketika lalu segarkan dari server di latar belakang.
+    final cacheKey = cacheUserKey();
+    StoredConversation? cached;
+    if (cacheKey != null) {
+      cached = await _api.readConversationCache(cacheKey, summary.id);
+    }
+    if (token != _openToken) return;
+    if (cached != null) {
+      conversationId = cached.id;
+      conversationTitle = cached.title;
+      messages
+        ..clear()
+        ..addAll(cached.messages);
+      opening = false;
+      _notify();
+      onMessagesChanged?.call();
+    } else {
+      opening = true;
+      _notify();
+    }
     try {
       final conversation = await _api.getConversation(summary.id);
       // "Percakapan baru" ditekan selama permintaan ini: hasilnya basi.
@@ -245,12 +279,28 @@ class ChatController extends ChangeNotifier {
       messages
         ..clear()
         ..addAll(conversation.messages);
+      opening = false;
+      if (cacheKey != null) {
+        unawaited(
+          _api.writeConversationCache(
+            cacheKey,
+            conversation.id,
+            conversation.title,
+            conversation.messages,
+          ),
+        );
+        unawaited(_api.rememberLastConversation(summary.id));
+      }
       onMessagesChanged?.call();
     } catch (error) {
       if (token != _openToken) return;
-      conversationTitle = previousTitle;
-      conversationId = previousId;
-      onError?.call(error.toString());
+      // Dengan cache, konten tetap tampil apa adanya (offline-ready);
+      // tanpa cache, kembalikan keadaan sebelumnya seperti semula.
+      if (cached == null) {
+        conversationTitle = previousTitle;
+        conversationId = previousId;
+        onError?.call(error.toString());
+      }
     } finally {
       if (token == _openToken) {
         opening = false;
@@ -261,6 +311,13 @@ class ChatController extends ChangeNotifier {
 
   Future<void> delete(ConversationSummary summary) async {
     await _api.deleteConversation(summary.id);
+    final key = cacheUserKey();
+    if (key != null) {
+      unawaited(_api.deleteConversationCache(key, summary.id));
+    }
+    if (await _api.lastConversationId() == summary.id) {
+      unawaited(_api.forgetLastConversation());
+    }
     if (conversationId == summary.id) {
       messages.clear();
       conversationId = null;
@@ -276,6 +333,7 @@ class ChatController extends ChangeNotifier {
       await _api.submitFeedback(rating: rating);
       message.feedback = rating;
       _notify();
+      unawaited(_cacheCurrent());
     } catch (error) {
       onError?.call(error.toString());
     }

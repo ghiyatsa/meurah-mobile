@@ -15,15 +15,33 @@ class AuthController extends ChangeNotifier {
 
   bool get googleAvailable => config?.enabled == true;
 
+  /// Pulihkan sesi; bila jaringan gagal, pakai profil ter-cache agar
+  /// aplikasi tetap masuk secara lokal (error tetap dilempar agar
+  /// pemanggil menandai keadaan offline).
   Future<void> restore() async {
-    user = await _api.restoreSession();
+    try {
+      user = await _api.restoreSession();
+    } catch (e) {
+      user ??= await _api.cachedUser();
+      notifyListeners();
+      rethrow;
+    }
     notifyListeners();
   }
 
   Future<void> loadConfig() async {
-    config = await _api.fetchAuthConfig();
+    try {
+      config = await _api.fetchAuthConfig();
+    } catch (e) {
+      config ??= await _api.cachedAuthConfig();
+      notifyListeners();
+      rethrow;
+    }
     notifyListeners();
   }
+
+  /// ID percakapan terakhir untuk dibuka kembali saat aplikasi dibuka.
+  Future<String?> rememberedConversationId() => _api.lastConversationId();
 
   /// Masuk lewat Google. Null bila berhasil, selain itu pesan kesalahannya;
   /// string kosong berarti pengguna membatalkan.

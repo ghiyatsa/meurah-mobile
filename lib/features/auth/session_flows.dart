@@ -32,26 +32,54 @@ mixin SessionFlows<T extends StatefulWidget> on State<T> {
   bool get signedIn => auth.user != null;
 
   Future<void> bootstrap() async {
+    // Cache dipakai lebih dulu di dalam loadConfig/restore: kegagalan
+    // jaringan tidak lagi menjatuhkan aplikasi ke keadaan tamu bila sesi
+    // dan konfigurasi terakhir tersimpan. Kegagalan tetap dilaporkan
+    // lewat setConnectionIssue agar auto-reconnect terjadwal.
+    Object? failure;
+    final configFuture = auth.loadConfig();
+    final userFuture = auth.restore();
     try {
-      final configFuture = auth.loadConfig();
-      final userFuture = auth.restore();
       await configFuture;
-      await userFuture;
-      if (!mounted) return;
-      setConnectionIssue(null);
-      if (signedIn) {
-        // Cache dibaca lebih dulu: daftar langsung tampil dan kunci akun
-        // sudah terpasang sebelum penyegaran menyimpan hasilnya.
-        await history.attachUser(auth.user!.email);
-        if (!mounted) return;
-        unawaited(history.refresh(silent: true));
-      } else {
-        _loginGate = _promptLoginOnce();
-      }
-      unawaited(update.check());
     } catch (error) {
-      if (mounted) setConnectionIssue(error.toString());
+      failure ??= error;
     }
+    try {
+      await userFuture;
+    } catch (error) {
+      failure ??= error;
+    }
+    if (!mounted) return;
+    setConnectionIssue(failure?.toString());
+    if (signedIn) {
+      // Cache dibaca lebih dulu: daftar langsung tampil dan kunci akun
+      // sudah terpasang sebelum penyegaran menyimpan hasilnya.
+      await history.attachUser(auth.user!.email);
+      if (!mounted) return;
+      final lastId = await auth.rememberedConversationId();
+      if (lastId != null && mounted) {
+        ConversationSummary? found;
+        for (final c in history.conversations) {
+          if (c.id == lastId) {
+            found = c;
+            break;
+          }
+        }
+        final summary =
+            found ??
+            ConversationSummary(
+              id: lastId,
+              title: '',
+              updatedAt: 0,
+              messageCount: 0,
+            );
+        unawaited(chat.open(summary));
+      }
+      unawaited(history.refresh(silent: true));
+    } else if (failure == null) {
+      _loginGate = _promptLoginOnce();
+    }
+    unawaited(update.check());
   }
 
   Future<void> _promptLoginOnce() async {

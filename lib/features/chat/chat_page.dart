@@ -93,6 +93,7 @@ class _ChatPageState extends State<ChatPage>
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
     _chat.signedIn = () => signedIn;
+    _chat.cacheUserKey = () => _auth.user?.email;
     _chat.onMessagesChanged = _scrollToEnd;
     _chat.onError = showMessage;
     _chat.onAnswerFinished = () async {
@@ -281,6 +282,9 @@ class _ChatPageState extends State<ChatPage>
     unawaited(HapticFeedback.selectionClick());
     _input.clear();
     setState(() {});
+    // Kirim berarti selesai mengetik: lepas fokus agar keyboard menutup
+    // dan composer kembali ke bentuk tidak fokus.
+    _inputFocus.unfocus();
     unawaited(_chat.ask(question, retry: retry));
     _scrollToEnd(force: true);
   }

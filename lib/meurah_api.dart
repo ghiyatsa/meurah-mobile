@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 const _apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
@@ -17,6 +19,9 @@ class MeurahApi {
   static const _guestKey = 'meurah_guest_cookie';
   static const _guestName = 'meurah_guest';
   static const _historyCachePrefix = 'meurah_history_';
+  static const _userCacheKey = 'meurah_user_cache';
+  static const _configCacheKey = 'meurah_auth_config_cache';
+  static const _lastConversationKey = 'meurah_last_conversation_id';
   static const _requestTimeout = Duration(seconds: 30);
   static const _streamIdleTimeout = Duration(seconds: 150);
   final http.Client _client;
@@ -104,7 +109,34 @@ class MeurahApi {
   Future<AuthConfig> fetchAuthConfig() async {
     final response = await _withTimeout(_client.get(_uri('/auth/config')));
     final json = await _readJson(response, 'Gagal memuat konfigurasi masuk.');
-    return AuthConfig.fromJson(json as Map<String, dynamic>);
+    final config = AuthConfig.fromJson(json as Map<String, dynamic>);
+    await _cacheAuthConfig(config);
+    return config;
+  }
+
+  Future<void> _cacheAuthConfig(AuthConfig config) async {
+    try {
+      await _storage.write(
+        key: _configCacheKey,
+        value: jsonEncode({
+          'enabled': config.enabled,
+          'google_client_id': config.googleClientId,
+        }),
+      );
+    } on Object {
+      // Cache best-effort; gagal menulis tidak boleh menggagalkan login.
+    }
+  }
+
+  /// Konfigurasi auth terakhir yang berhasil diambil dari server.
+  Future<AuthConfig?> cachedAuthConfig() async {
+    try {
+      final raw = await _storage.read(key: _configCacheKey);
+      if (raw == null) return null;
+      return AuthConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on Object {
+      return null;
+    }
   }
 
   Future<AppUpdateInfo?> fetchAppUpdateInfo(
@@ -140,10 +172,16 @@ class MeurahApi {
       await clearSession();
       return null;
     }
-    if (response.statusCode >= 500) return null;
+    if (response.statusCode >= 500) {
+      // Jangan perlakukan sebagai keluar: cookie mungkin masih valid,
+      // gangguan jaringan/server sementara harus jatuh ke cache offline.
+      throw const MeurahApiException('Sesi tidak dapat diperiksa saat ini.');
+    }
     final json = await _readJson(response, 'Gagal memeriksa sesi.');
     if (json['authenticated'] != true || json['user'] is! Map) return null;
-    return MeurahUser.fromJson(json['user'] as Map<String, dynamic>);
+    final user = MeurahUser.fromJson(json['user'] as Map<String, dynamic>);
+    await _cacheUser(user);
+    return user;
   }
 
   Future<MeurahUser> loginWithGoogle(String credential) async {
@@ -161,7 +199,9 @@ class MeurahApi {
     }
     _cookie = cookie;
     await _storage.write(key: _sessionKey, value: cookie);
-    return MeurahUser.fromJson(json as Map<String, dynamic>);
+    final user = MeurahUser.fromJson(json as Map<String, dynamic>);
+    await _cacheUser(user);
+    return user;
   }
 
   Future<void> logout() async {
@@ -174,9 +214,169 @@ class MeurahApi {
     }
   }
 
+  Future<void> _cacheUser(MeurahUser user) async {
+    try {
+      await _storage.write(
+        key: _userCacheKey,
+        value: jsonEncode(user.toJson()),
+      );
+    } on Object {
+      // Cache best-effort.
+    }
+  }
+
+  /// Profil terakhir yang berhasil diambil dari server (untuk offline).
+  Future<MeurahUser?> cachedUser() async {
+    try {
+      final raw = await _storage.read(key: _userCacheKey);
+      if (raw == null) return null;
+      return MeurahUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<void> clearSession() async {
     _cookie = null;
     await _storage.delete(key: _sessionKey);
+    // Bersihkan seluruh cache per akun agar tidak terbaca sesi berikutnya
+    // di perangkat yang sama.
+    final cached = await cachedUser();
+    await _storage.delete(key: _userCacheKey);
+    await _storage.delete(key: _lastConversationKey);
+    final email = cached?.email;
+    if (email != null) {
+      await clearHistoryCache(email);
+      await clearConversationCaches(email);
+    }
+  }
+
+  // ---- Cache isi percakapan (berkas privat per akun) ----
+
+  Future<Directory> _conversationCacheDir(String userKey) async {
+    final base = await getApplicationDocumentsDirectory();
+    final dir = Directory(
+      '${base.path}/meurah_cache/${base64UrlEncode(utf8.encode(userKey))}',
+    );
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Simpan isi percakapan agar bisa dibuka lagi tanpa jaringan.
+  /// Kegagalan cache bersifat best-effort dan tidak mengganggu online.
+  Future<void> writeConversationCache(
+    String userKey,
+    String conversationId,
+    String title,
+    List<ChatMessage> messages,
+  ) async {
+    try {
+      final dir = await _conversationCacheDir(userKey);
+      final file = File('${dir.path}/$conversationId.json');
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode({
+          'id': conversationId,
+          'title': title,
+          'messages': [
+            for (final m in messages)
+              {
+                'role': m.role,
+                'content': m.content,
+                'grounded': m.grounded,
+                'message_id': m.messageId,
+                'feedback': m.feedback,
+                'error': m.error,
+                'stopped': m.stopped,
+              },
+          ],
+        }),
+        flush: true,
+      );
+      await tmp.rename(file.path);
+    } on Object {
+      // abaikan
+    }
+  }
+
+  Future<StoredConversation?> readConversationCache(
+    String userKey,
+    String conversationId,
+  ) async {
+    try {
+      final dir = await _conversationCacheDir(userKey);
+      final file = File('${dir.path}/$conversationId.json');
+      if (!await file.exists()) return null;
+      final json =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      return StoredConversation(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        messages: [
+          for (final item in json['messages'] as List)
+            _cachedMessage(Map<String, dynamic>.from(item as Map)),
+        ],
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  ChatMessage _cachedMessage(Map<String, dynamic> json) => ChatMessage(
+    role: json['role'] as String,
+    content: json['content'] as String,
+    grounded: json['grounded'] as bool?,
+    messageId: json['message_id'] as String?,
+    error: json['error'] as String?,
+    feedback: json['feedback'] as String?,
+    stopped: json['stopped'] == true,
+  );
+
+  Future<void> deleteConversationCache(
+    String userKey,
+    String conversationId,
+  ) async {
+    try {
+      final dir = await _conversationCacheDir(userKey);
+      final file = File('${dir.path}/$conversationId.json');
+      if (await file.exists()) await file.delete();
+    } on Object {
+      // abaikan
+    }
+  }
+
+  Future<void> clearConversationCaches(String userKey) async {
+    try {
+      final dir = await _conversationCacheDir(userKey);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on Object {
+      // abaikan
+    }
+  }
+
+  /// ID percakapan terakhir yang dibuka/dikirim akun ini.
+  Future<String?> lastConversationId() async {
+    try {
+      return await _storage.read(key: _lastConversationKey);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> rememberLastConversation(String id) async {
+    try {
+      await _storage.write(key: _lastConversationKey, value: id);
+    } on Object {
+      // Cache best-effort.
+    }
+  }
+
+  Future<void> forgetLastConversation() async {
+    try {
+      await _storage.delete(key: _lastConversationKey);
+    } on Object {
+      // Cache best-effort.
+    }
   }
 
   /// Daftar riwayat akun. [limit] membatasi ke percakapan terbaru supaya
@@ -464,6 +664,12 @@ class MeurahUser {
     name: json['name'] as String?,
     picture: json['picture'] as String?,
   );
+
+  Map<String, dynamic> toJson() => {
+    'email': email,
+    'name': name,
+    'picture': picture,
+  };
 
   final String email;
   final String? name;
